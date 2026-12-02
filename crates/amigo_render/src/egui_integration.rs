@@ -184,6 +184,23 @@ mod tests {
 
     // AC-09. `EguiRenderer::new` needs a GPU device; the context it creates
     // does not.
+    // Regression: egui 0.37 no longer ships fonts by default (`default_fonts`
+    // left its default features), so every label in the editor was drawn as
+    // empty boxes.
+    #[test]
+    fn the_editor_context_can_draw_its_labels() {
+        let ctx = themed_context();
+        let mut readable = false;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            readable = ui.fonts_mut(|fonts| {
+                fonts.has_glyphs(&egui::FontId::proportional(14.0), "Editor: Paint, Fill 0-9")
+                    && fonts.has_glyphs(&egui::FontId::monospace(14.0), "level_01.amigo")
+            });
+        });
+        output.textures_delta.clear();
+        assert!(readable, "the editor fonts have no glyphs for plain text");
+    }
+
     // Regression: the first editor frame uploads the font atlas, and egui
     // 0.37 asserts in debug builds that a `TexturesDelta` is empty when it is
     // dropped. `render` used to drop it as it came, so every debug build with

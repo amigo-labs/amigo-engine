@@ -138,6 +138,13 @@ adds to this list when a loop surprised it.
   (`Visuals::window_fill`) and outlines buttons, text fields and checkboxes
   at rest from one (`widgets.inactive.bg_stroke`); per-widget styles are
   behind its `experimental` feature.
+- **egui has no default features since 0.37.** Without `default_fonts` there
+  is no font at all and every label is drawn as an empty box; the workspace
+  dependency turns it on. A dependency bump that compiles can still leave the
+  editor unreadable (`the_editor_context_can_draw_its_labels`).
+- **egui 0.37 asserts that a `TexturesDelta` is empty when dropped** (debug
+  builds only). Apply `set` and `free`, then `clear()` it, in the real render
+  path as well as in tests.
 - **The Windows runner checks text files out with CRLF.** A test that reads a
   source file and compares text with `\n` passes on Linux and fails only in
   the Windows job: normalise `\r\n` after reading

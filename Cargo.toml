@@ -99,7 +99,9 @@ fontdue = "0.9"
 # Already in the tree through egui; licenses are allowed in deny.toml.
 epaint_default_fonts = "0.36"
 asefile = "0.3"
-egui = "0.37"
+# Since 0.37 egui has no default features; without `default_fonts` the editor
+# draws every label as empty boxes.
+egui = { version = "0.37", features = ["default_fonts"] }
 egui-wgpu = "0.37"
 egui-winit = "0.37"
 ctrlc = "3"
