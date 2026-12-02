@@ -215,6 +215,9 @@ Notable changes per release. Format loosely follows
 - **The editor no longer panics on its first frame in debug builds.** egui
   0.37 asserts that a frame's texture changes are emptied before they are
   dropped; the overlay renderer now clears them after applying them.
+- **A closed editor no longer takes keys from the game.** With the `editor`
+  feature built in, egui claimed Tab and other keys even while the overlay
+  was closed.
 - **Editor labels are readable again.** egui 0.37 ships no font unless
   `default_fonts` is requested, so every label was drawn as empty boxes.
 

@@ -830,6 +830,14 @@ fn reload_changed_asset(
     }
 }
 
+/// Whether egui's claim on an event keeps it from the game: only while the
+/// editor is open. Closed, it draws nothing, yet egui-winit still reports
+/// keys such as Tab (focus navigation) as consumed.
+#[cfg(feature = "editor")]
+fn egui_takes_event(editor_active: bool, consumed: bool) -> bool {
+    editor_active && consumed
+}
+
 /// The editor's session, kept in `ctx.resources` so the window loop, the
 /// headless loop and the API bridge share one.
 #[cfg(feature = "editor")]
@@ -1450,18 +1458,23 @@ impl ApplicationHandler for EngineApp {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else { return };
 
-        // Forward events to egui first; if consumed, skip game input
-        #[cfg(feature = "editor")]
-        let egui_consumed = state.egui.handle_window_event(&state.window, &event);
-        #[cfg(not(feature = "editor"))]
-        let egui_consumed = false;
-
         // While the editor is open, keys and buttons drive it instead of the
         // game (releases of what the game holds still reach it).
         #[cfg(feature = "editor")]
         let editor_active = editor_session(&mut state.game_ctx).is_some_and(|s| s.state.active);
         #[cfg(not(feature = "editor"))]
         let editor_active = false;
+
+        // egui sees every event, so its modifier and pointer state is current
+        // when the editor opens; whether that takes the event from the game
+        // is `egui_takes_event`.
+        #[cfg(feature = "editor")]
+        let egui_consumed = egui_takes_event(
+            editor_active,
+            state.egui.handle_window_event(&state.window, &event),
+        );
+        #[cfg(not(feature = "editor"))]
+        let egui_consumed = false;
 
         match event {
             WindowEvent::CloseRequested => {
@@ -2210,6 +2223,25 @@ impl ApplicationHandler for EngineApp {
 #[cfg(test)]
 mod tests {
     use super::{load_input_bindings, pending_font_pages};
+
+    // Regression: with the `editor` feature built in, egui claimed Tab (focus
+    // navigation) and other keys even while the editor was closed, so the
+    // game never saw them.
+    #[cfg(feature = "editor")]
+    #[test]
+    fn a_closed_editor_takes_no_event_from_the_game() {
+        use super::egui_takes_event;
+        assert!(
+            !egui_takes_event(false, true),
+            "closed editor, egui claims it"
+        );
+        assert!(!egui_takes_event(false, false));
+        assert!(
+            egui_takes_event(true, true),
+            "open editor keeps what egui claims"
+        );
+        assert!(!egui_takes_event(true, false));
+    }
 
     #[cfg(feature = "audio")]
     #[test]
