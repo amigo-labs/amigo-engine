@@ -218,6 +218,10 @@ Notable changes per release. Format loosely follows
 - **A closed editor no longer takes keys from the game.** With the `editor`
   feature built in, egui claimed Tab and other keys even while the overlay
   was closed.
+- **Editor shortcuts survive Tab.** Tab moved egui's focus onto a button,
+  which then counted as "egui wants the keyboard": every shortcut stopped
+  working, and Tab never switched the layer. Keys now go to egui only while
+  a text field is being typed into.
 - **Editor labels are readable again.** egui 0.37 ships no font unless
   `default_fonts` is requested, so every label was drawn as empty boxes.
 

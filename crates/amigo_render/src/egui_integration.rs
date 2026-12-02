@@ -93,6 +93,12 @@ impl EguiRenderer {
         self.ctx.egui_wants_keyboard_input()
     }
 
+    /// Returns `true` while the user is typing into an egui text field, the
+    /// only time keys belong to egui rather than to shortcuts.
+    pub fn wants_text_input(&self) -> bool {
+        typing_into_text_field(&self.ctx)
+    }
+
     /// Run an egui frame and render it on top of the given surface view.
     ///
     /// `run_ui` receives the root `egui::Ui`, covering the whole window, and
@@ -165,6 +171,14 @@ impl EguiRenderer {
     }
 }
 
+/// Whether keys are being typed into a text field.
+///
+/// Not `egui_wants_keyboard_input`: that is true for any focused widget, and
+/// Tab focuses the first button it finds.
+fn typing_into_text_field(ctx: &egui::Context) -> bool {
+    ctx.text_edit_focused()
+}
+
 /// Finish a frame's texture changes: free what egui released, then empty the
 /// delta.
 ///
@@ -184,6 +198,54 @@ mod tests {
 
     // AC-09. `EguiRenderer::new` needs a GPU device; the context it creates
     // does not.
+    // Regression: Tab moves egui's focus onto the first widget, and a focused
+    // button counted as "egui wants the keyboard", so one Tab press ended every
+    // editor shortcut. Only a focused text field takes keys.
+    #[test]
+    fn a_focused_button_does_not_count_as_typing() {
+        let ctx = themed_context();
+        let mut text = String::from("tiles");
+        let mut field = None;
+        let mut frame = |events: Vec<egui::Event>, focus_field: bool| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let _ = ui.button("Paint");
+                let response = ui.text_edit_singleline(&mut text);
+                if focus_field {
+                    response.request_focus();
+                }
+                field = Some(response.id);
+            });
+            output.textures_delta.clear();
+        };
+        let tab = |pressed| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        frame(vec![], false);
+        assert!(!typing_into_text_field(&ctx), "nothing is focused yet");
+
+        frame(vec![tab(true), tab(false)], false);
+        frame(vec![], false);
+        assert!(
+            ctx.egui_wants_keyboard_input(),
+            "Tab put the focus on the button"
+        );
+        assert!(!typing_into_text_field(&ctx), "a button is not typing");
+
+        frame(vec![], true);
+        frame(vec![], false);
+        assert!(typing_into_text_field(&ctx), "the text field is");
+        assert!(field.is_some());
+    }
+
     // Regression: egui 0.37 no longer ships fonts by default (`default_fonts`
     // left its default features), so every label in the editor was drawn as
     // empty boxes.

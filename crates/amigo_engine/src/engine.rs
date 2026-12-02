@@ -1469,10 +1469,22 @@ impl ApplicationHandler for EngineApp {
         // when the editor opens; whether that takes the event from the game
         // is `egui_takes_event`.
         #[cfg(feature = "editor")]
-        let egui_consumed = egui_takes_event(
-            editor_active,
-            state.egui.handle_window_event(&state.window, &event),
-        );
+        let egui_consumed = if matches!(event, WindowEvent::KeyboardInput { .. }) {
+            // Keys are egui's only while a text field is being typed into.
+            // Otherwise they are shortcuts, and egui does not see them: Tab
+            // would move its focus onto a button, and Space or Enter would
+            // then press that button on top of the shortcut.
+            let typing = state.egui.wants_text_input();
+            if typing {
+                state.egui.handle_window_event(&state.window, &event);
+            }
+            egui_takes_event(editor_active, typing)
+        } else {
+            egui_takes_event(
+                editor_active,
+                state.egui.handle_window_event(&state.window, &event),
+            )
+        };
         #[cfg(not(feature = "editor"))]
         let egui_consumed = false;
 
