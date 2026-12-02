@@ -72,14 +72,18 @@ The editor overlay (`tooling/editor.md`) edits `.amigo` levels inside the runnin
 
 | AC    | Test | Status | Commit |
 | ----- | ---- | ------ | ------ |
-| AC-01 |      | open   |        |
-| AC-02 |      | open   |        |
-| AC-03 |      | open   |        |
-| AC-04 |      | open   |        |
-| AC-05 |      | open   |        |
-| AC-06 |      | open   |        |
-| AC-07 |      | open   |        |
+| AC-01 | `ac01_entity_choices_list_the_levels_types_once_and_sorted` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-02 | `ac02_game_types_come_first_then_level_then_presets_without_repeats` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-03 | `ac03_palette_is_laid_out_as_the_tileset` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-04 | `ac04_no_layout_without_a_usable_tileset` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-05 | `ac05_follow_level_switches_unless_unsaved_or_missing` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-06 | `editor_hints_are_stored_whatever_the_features` (crates/amigo_engine/src/context.rs), run with and without `--features editor`; doc test of `set_editor_level` | built |        |
+| AC-07 | manual: Claude checked in a 1080p window (Xvfb + lavapipe) through Threadwalker, 2026-12-02: the palette shows the 7 tiles of one level and the 8 of another in their colours, the entity tool lists the game's three or four types before the presets, and F9 opens the level of the world being played. Clicking a palette tile and a real monitor were not checked | built |        |
 
 ## Decisions
 
 - 2026-12-02: Written without a clarification pass; the three gaps and their order were named by the user after the Threadwalker pilot ("close the editor gaps, then continue").
+- 2026-12-02 (spec-build): The red run was against stubs that returned nothing, so all five editor tests failed on their assertions before the logic existed.
+- 2026-12-02 (spec-build): The palette image is read through an `Rgba8Unorm` view of the sprite texture (declared in the texture's `view_formats`). egui 0.37 treats what it samples as gamma-encoded; through the sRGB view the tiles came out far too dark. Found in the window, not by a test.
+- 2026-12-02 (spec-build): In an image palette, tile 0 sits alone in the first row so the rows below match the tileset; palettes wider than eight columns wrap at eight.
+- 2026-12-02 (spec-build): `PaletteLayout::uv` needs the texture size for a sheet whose cells do not cover it, so the session's `tile_uv` and `uv_in` carry it; AC-03's ragged-edge case is tested through `uv_in`.

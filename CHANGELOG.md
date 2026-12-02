@@ -210,6 +210,19 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Added — the editor knows the game (docs/specs/editor-game-hints.md)
+
+- **`GameContext::set_editor_level`** names the level the game is playing;
+  F9 opens that file instead of the first one it finds (unsaved changes keep
+  the open level).
+- **`GameContext::set_editor_entity_types`** declares the entity types a game
+  reads from levels. The entity tool offers them first, then the types
+  already placed in the level, then the presets.
+- **The tile palette is the tileset:** one swatch per tile, drawn with the
+  tile's image when the game has loaded the tileset, instead of 32 numbered
+  colour swatches.
+- Both calls exist without the `editor` feature and do nothing there.
+
 ### Fixed — editor overlay
 
 - **The editor no longer panics on its first frame in debug builds.** egui
