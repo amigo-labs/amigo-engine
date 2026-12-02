@@ -925,6 +925,52 @@ fn draw_editor_overlay(
     }
 }
 
+/// Hand the editor what the game told it: the entity types it reads, and the
+/// level it is playing (docs/specs/editor-game-hints.md).
+#[cfg(feature = "editor")]
+fn apply_editor_hints(ctx: &mut GameContext) {
+    let hints = ctx.editor_hints();
+    let Some(session) = editor_session(ctx) else {
+        return;
+    };
+    session.ui.game_entity_types = hints.entity_types;
+    if let Some(level) = hints.level
+        && session.follow_level(&level) == amigo_editor::FollowLevel::Switched
+    {
+        info!("Editor: follows the game to {level}");
+    }
+}
+
+/// The size of the open level's tileset and, once per tileset texture, its
+/// registration with egui, for the tile palette.
+#[cfg(feature = "editor")]
+fn sync_editor_tileset(
+    game_ctx: &mut GameContext,
+    renderer: &amigo_render::Renderer,
+    egui: &mut amigo_render::egui_integration::EguiRenderer,
+    registered: &mut Option<(amigo_render::TextureId, u64)>,
+) {
+    let tileset = editor_session(game_ctx)
+        .filter(|s| s.state.active)
+        .and_then(|s| s.tileset().map(str::to_string));
+    let found = tileset.and_then(|name| game_ctx.find_sprite_texture(&name));
+    let image = found.and_then(|(texture, _, _)| {
+        if let Some((known, id)) = *registered
+            && known == texture
+        {
+            return Some(id);
+        }
+        let gpu_texture = &renderer.textures.get(&texture)?.gpu_texture;
+        let id = egui.register_texture(&renderer.device, gpu_texture);
+        *registered = Some((texture, id));
+        Some(id)
+    });
+    if let Some(session) = editor_session(game_ctx) {
+        session.ui.tileset_px = found.map(|(_, w, h)| (w, h));
+        session.ui.tileset_image = image;
+    }
+}
+
 /// F9: open or close the editor. Opening releases everything the game held,
 /// since the game stops seeing input until it closes.
 #[cfg(feature = "editor")]
@@ -939,6 +985,7 @@ fn toggle_editor(ctx: &mut GameContext, pointer: &mut amigo_editor::PointerState
     *pointer = amigo_editor::PointerState::default();
     if active {
         ctx.input.release_all();
+        apply_editor_hints(ctx);
         info!("Editor opened (F9 closes it)");
     } else {
         info!("Editor closed");
@@ -1197,6 +1244,9 @@ struct EngineState {
     /// The theme the egui context shows; `EguiRenderer::new` starts dark.
     #[cfg(feature = "editor")]
     editor_theme: amigo_editor::EditorTheme,
+    /// The tileset texture registered with egui for the palette, and its id.
+    #[cfg(feature = "editor")]
+    editor_tileset: Option<(amigo_render::TextureId, u64)>,
     #[cfg(feature = "editor")]
     modifiers: winit::keyboard::ModifiersState,
     /// The root game's `init` waits for the other player of a network game.
@@ -1429,6 +1479,8 @@ impl ApplicationHandler for EngineApp {
             editor_pointer: Default::default(),
             #[cfg(feature = "editor")]
             editor_theme: Default::default(),
+            #[cfg(feature = "editor")]
+            editor_tileset: None,
             #[cfg(feature = "editor")]
             modifiers: Default::default(),
             root_pending,
@@ -2142,6 +2194,12 @@ impl ApplicationHandler for EngineApp {
                                     pixels_per_point: state.window.scale_factor() as f32,
                                 };
                             let mut editor_action = None;
+                            sync_editor_tileset(
+                                &mut state.game_ctx,
+                                &state.renderer,
+                                &mut state.egui,
+                                &mut state.editor_tileset,
+                            );
                             let mut session = editor_session(&mut state.game_ctx);
                             state.egui.render(
                                 &state.renderer.device,

@@ -101,7 +101,7 @@ pub use amigo_ui;
 pub use amigo_audio;
 
 pub use config::EngineConfig;
-pub use context::{DrawContext, DrawSpace, GameContext, LevelReloaded, SpriteEntry};
+pub use context::{DrawContext, DrawSpace, EditorHints, GameContext, LevelReloaded, SpriteEntry};
 pub use engine::{Engine, EngineBuilder, Plugin, PluginContext, SystemStage};
 pub use stack::GameStack;
 

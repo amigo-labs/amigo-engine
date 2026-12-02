@@ -93,6 +93,29 @@ impl EguiRenderer {
         self.ctx.egui_wants_keyboard_input()
     }
 
+    /// Make one of the renderer's textures drawable in egui (nearest
+    /// filtering, so pixel art stays sharp) and return its egui user-texture
+    /// id. Register a texture once and keep the id.
+    ///
+    /// egui treats what it samples as gamma-encoded, so the texture is read
+    /// through a view without the sRGB decode; through the sRGB view its
+    /// colours would come out far too dark.
+    pub fn register_texture(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) -> u64 {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("egui view of a sprite texture"),
+            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        });
+        match self
+            .wgpu_renderer
+            .register_native_texture(device, &view, wgpu::FilterMode::Nearest)
+        {
+            egui::TextureId::User(id) => id,
+            // `register_native_texture` only hands out user ids.
+            egui::TextureId::Managed(id) => id,
+        }
+    }
+
     /// Returns `true` while the user is typing into an egui text field, the
     /// only time keys belong to egui rather than to shortcuts.
     pub fn wants_text_input(&self) -> bool {
