@@ -159,10 +159,23 @@ impl EguiRenderer {
 
         queue.submit(std::iter::once(encoder.finish()));
 
-        for id in &full_output.textures_delta.free {
-            self.wgpu_renderer.free_texture(id);
-        }
+        release_textures(full_output.textures_delta, |id| {
+            self.wgpu_renderer.free_texture(&id);
+        });
     }
+}
+
+/// Finish a frame's texture changes: free what egui released, then empty the
+/// delta.
+///
+/// The uploads in `delta.set` are applied before the render pass; this runs
+/// after it. egui asserts in debug builds that a `TexturesDelta` is empty
+/// when it is dropped, so the delta is cleared once both halves are handled.
+fn release_textures(mut delta: egui::TexturesDelta, mut free: impl FnMut(egui::TextureId)) {
+    for id in &delta.free {
+        free(*id);
+    }
+    delta.clear();
 }
 
 #[cfg(test)]
@@ -171,6 +184,25 @@ mod tests {
 
     // AC-09. `EguiRenderer::new` needs a GPU device; the context it creates
     // does not.
+    // Regression: the first editor frame uploads the font atlas, and egui
+    // 0.37 asserts in debug builds that a `TexturesDelta` is empty when it is
+    // dropped. `render` used to drop it as it came, so every debug build with
+    // the `editor` feature panicked on its first frame.
+    #[test]
+    fn a_frames_texture_delta_is_emptied_before_it_is_dropped() {
+        let ctx = themed_context();
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.label("font atlas");
+        });
+        assert!(
+            !output.textures_delta.is_empty(),
+            "the first frame carries the font atlas"
+        );
+        let mut freed = 0;
+        release_textures(output.textures_delta, |_| freed += 1);
+        assert_eq!(freed, 0, "nothing is released on the first frame");
+    }
+
     #[test]
     fn a_new_context_has_the_dark_theme() {
         let ctx = themed_context();
