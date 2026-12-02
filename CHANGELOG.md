@@ -210,6 +210,14 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Fixed — editor overlay
+
+- **The editor no longer panics on its first frame in debug builds.** egui
+  0.37 asserts that a frame's texture changes are emptied before they are
+  dropped; the overlay renderer now clears them after applying them.
+- **Editor labels are readable again.** egui 0.37 ships no font unless
+  `default_fonts` is requested, so every label was drawn as empty boxes.
+
 ### Fixed — networking
 
 - **Packets over ~300 bytes were lost silently.** A packet was JSON with its
