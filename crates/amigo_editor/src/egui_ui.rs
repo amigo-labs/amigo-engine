@@ -240,10 +240,14 @@ fn draw_properties_panel(
                     ui.separator();
                     ui.label("Entity type:");
                     ui.text_edit_singleline(&mut session.state.selected_entity_type);
-                    ui.horizontal(|ui| {
-                        for preset in ["spawn", "goal", "light", "emitter"] {
-                            if ui.small_button(preset).clicked() {
-                                session.state.selected_entity_type = preset.to_string();
+                    // The game's types, the ones placed in this level, the
+                    // presets: a click picks one.
+                    let choices = session.entity_type_choices();
+                    ui.horizontal_wrapped(|ui| {
+                        for choice in choices {
+                            let picked = session.state.selected_entity_type.trim() == choice;
+                            if ui.selectable_label(picked, &choice).clicked() {
+                                session.state.selected_entity_type = choice;
                             }
                         }
                     });
@@ -257,7 +261,7 @@ fn draw_properties_panel(
                 // Tile palette when paint tool is active
                 if matches!(session.state.tool, EditorTool::PaintTile | EditorTool::Fill) {
                     ui.separator();
-                    tile_palette(ui, &mut session.state);
+                    tile_palette(ui, session);
                 }
             });
         });
@@ -561,52 +565,83 @@ fn playtest_panel(ui: &mut egui::Ui, session: &mut EditorSession) {
     }
 }
 
-fn tile_palette(ui: &mut egui::Ui, state: &mut EditorState) {
+fn tile_palette(ui: &mut egui::Ui, session: &mut EditorSession) {
     ui.heading("Tile Palette");
 
-    let tiles_per_row = 8;
-    let tile_size = 16.0;
-    let total_tiles = 32u16;
+    // Laid out as the tileset is when its size is known; 32 numbered colour
+    // swatches otherwise.
+    let layout = session.palette_layout();
+    let (tiles_per_row, last_tile) = match layout {
+        Some(layout) => (layout.columns.clamp(1, 8) as u16, layout.tile_count()),
+        None => (8, crate::session::FALLBACK_PALETTE_TILES - 1),
+    };
+    let image = layout.and(session.ui.tileset_image);
+    let tile_size = if image.is_some() { 24.0 } else { 16.0 };
 
-    egui::Grid::new("tile_palette")
-        .spacing([2.0, 2.0])
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .id_salt("tile_palette_scroll")
         .show(ui, |ui| {
-            for i in 0..total_tiles {
-                let selected = state.selected_tile == i;
-                // Tile 0 is empty: interface colours. Every other swatch is
-                // content, the same colour the viewport preview uses, with
-                // its number in white on top.
-                let (color, label) = if i == 0 {
-                    (empty_swatch_fill(ui.visuals()), ui.visuals().text_color())
-                } else {
-                    let [r, g, b] = tile_preview_color(i);
-                    (egui::Color32::from_rgb(r, g, b), egui::Color32::WHITE)
-                };
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(tile_size, tile_size), egui::Sense::click());
-                ui.painter().rect_filled(rect, 0.0, color);
-                if selected {
-                    ui.painter().rect_stroke(
-                        rect,
-                        0.0,
-                        selected_swatch_stroke(ui.visuals()),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{}", i),
-                    egui::FontId::proportional(8.0),
-                    label,
-                );
-                if response.clicked() {
-                    state.selected_tile = i;
-                }
-                if (i + 1) % tiles_per_row == 0 {
-                    ui.end_row();
-                }
-            }
+            egui::Grid::new("tile_palette")
+                .spacing([2.0, 2.0])
+                .show(ui, |ui| {
+                    for i in 0..=last_tile {
+                        let selected = session.state.selected_tile == i;
+                        let (rect, response) = ui.allocate_exact_size(
+                            egui::vec2(tile_size, tile_size),
+                            egui::Sense::click(),
+                        );
+                        let uv = image.zip(session.tile_uv(i));
+                        if let Some((texture, [u, v, w, h])) = uv {
+                            // The tile itself, as the game draws it.
+                            ui.painter().image(
+                                egui::TextureId::User(texture),
+                                rect,
+                                egui::Rect::from_min_size(egui::pos2(u, v), egui::vec2(w, h)),
+                                egui::Color32::WHITE,
+                            );
+                        } else {
+                            // Tile 0 is empty: interface colours. Every other
+                            // swatch is content, the same colour the viewport
+                            // preview uses, with its number in white on top.
+                            let (color, label) = if i == 0 {
+                                (empty_swatch_fill(ui.visuals()), ui.visuals().text_color())
+                            } else {
+                                let [r, g, b] = tile_preview_color(i);
+                                (egui::Color32::from_rgb(r, g, b), egui::Color32::WHITE)
+                            };
+                            ui.painter().rect_filled(rect, 0.0, color);
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format!("{}", i),
+                                egui::FontId::proportional(8.0),
+                                label,
+                            );
+                        }
+                        if selected {
+                            ui.painter().rect_stroke(
+                                rect,
+                                0.0,
+                                selected_swatch_stroke(ui.visuals()),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.on_hover_text(format!("Tile {i}")).clicked() {
+                            session.state.selected_tile = i;
+                        }
+                        // Tile 0 sits alone in the first row of an image
+                        // palette, so the rows below match the tileset.
+                        let end_of_row = if image.is_some() {
+                            i == 0 || i % tiles_per_row == 0
+                        } else {
+                            (i + 1) % tiles_per_row == 0
+                        };
+                        if end_of_row {
+                            ui.end_row();
+                        }
+                    }
+                });
         });
 }
 

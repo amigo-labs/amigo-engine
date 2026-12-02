@@ -79,6 +79,89 @@ pub struct EditorUiState {
     pub decorate: Option<(String, f32)>,
     /// The theme picked in View ▸ Theme.
     pub theme: EditorTheme,
+    /// Entity types the game declared (`GameContext::set_editor_entity_types`).
+    pub game_entity_types: Vec<String>,
+    /// Pixel size of the level's tileset texture, when the game has loaded it.
+    pub tileset_px: Option<(u32, u32)>,
+    /// The tileset as an egui user texture, when the renderer registered it.
+    pub tileset_image: Option<u64>,
+}
+
+/// The entity types the entity tool always offers.
+pub const ENTITY_PRESETS: [&str; 4] = ["spawn", "goal", "light", "emitter"];
+
+/// How many swatches the palette shows when the tileset is unknown.
+pub const FALLBACK_PALETTE_TILES: u16 = 32;
+
+/// The tile palette laid out as the tileset texture is: `columns × rows`
+/// cells, numbered from 1 row by row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaletteLayout {
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl PaletteLayout {
+    /// The layout of a tileset of `tileset_px` pixels cut into `tile_size`
+    /// cells. `columns_hint` is the level's `tileset_columns` (0: from the
+    /// texture width). `None` when no whole cell fits.
+    pub fn of(tileset_px: (u32, u32), tile_size: u32, columns_hint: u32) -> Option<Self> {
+        if tile_size == 0 {
+            return None;
+        }
+        let fit = tileset_px.0 / tile_size;
+        let rows = tileset_px.1 / tile_size;
+        let columns = if columns_hint == 0 {
+            fit
+        } else {
+            columns_hint.min(fit)
+        };
+        (columns > 0 && rows > 0).then_some(Self { columns, rows })
+    }
+
+    /// Tiles in the palette, without the empty tile 0.
+    pub fn tile_count(&self) -> u16 {
+        let cells = u64::from(self.columns) * u64::from(self.rows);
+        cells.min(u64::from(u16::MAX)) as u16
+    }
+
+    /// The UV rectangle `[u, v, width, height]` of `tile` (1-based), or
+    /// `None` for tile 0 and tiles past the last cell.
+    ///
+    /// Cells are `1 / columns` wide and `1 / rows` high of the part of the
+    /// texture the cells cover; `tileset_px` is needed for the exact
+    /// fraction, see [`EditorSession::tile_uv`].
+    pub fn uv(&self, tile: u16) -> Option<[f32; 4]> {
+        self.uv_in(tile, (self.columns, self.rows), 1)
+    }
+
+    /// Like [`uv`](Self::uv) for a texture of `tileset_px` pixels cut into
+    /// `tile_size` cells, where the cells need not cover the whole texture.
+    pub fn uv_in(&self, tile: u16, tileset_px: (u32, u32), tile_size: u32) -> Option<[f32; 4]> {
+        if tile == 0 || tile > self.tile_count() || tileset_px.0 == 0 || tileset_px.1 == 0 {
+            return None;
+        }
+        let index = u32::from(tile) - 1;
+        let (column, row) = (index % self.columns, index / self.columns);
+        let (w, h) = (
+            tile_size as f32 / tileset_px.0 as f32,
+            tile_size as f32 / tileset_px.1 as f32,
+        );
+        Some([column as f32 * w, row as f32 * h, w, h])
+    }
+}
+
+/// What [`EditorSession::follow_level`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowLevel {
+    /// The named level is the one being edited.
+    AlreadyOpen,
+    /// The editor now edits the named level.
+    Switched,
+    /// The open level has unsaved changes and stays.
+    Unsaved,
+    /// There is no such level file.
+    Missing,
 }
 
 /// The left mouse button over the viewport, for one frame.
@@ -901,6 +984,82 @@ impl EditorSession {
             _ => {
                 let stroke = std::mem::take(&mut self.stroke);
                 self.state.execute(EditorCommand::Batch(stroke));
+            }
+        }
+    }
+
+    /// The entity types the entity tool offers: the game's, then the ones
+    /// placed in this level, then the presets; each once.
+    pub fn entity_type_choices(&self) -> Vec<String> {
+        let mut placed: Vec<&str> = self
+            .level
+            .entities
+            .iter()
+            .map(|e| e.entity_type.as_str())
+            .collect();
+        placed.sort_unstable();
+        let mut choices: Vec<String> = Vec::new();
+        let all = self
+            .ui
+            .game_entity_types
+            .iter()
+            .map(String::as_str)
+            .chain(placed)
+            .chain(ENTITY_PRESETS);
+        for name in all {
+            let name = name.trim();
+            if !name.is_empty() && !choices.iter().any(|c| c == name) {
+                choices.push(name.to_string());
+            }
+        }
+        choices
+    }
+
+    /// The palette layout for this level's tileset, when its size is known.
+    pub fn palette_layout(&self) -> Option<PaletteLayout> {
+        let columns = self
+            .level
+            .metadata
+            .get("tileset_columns")
+            .and_then(|c| c.trim().parse().ok())
+            .unwrap_or(0);
+        PaletteLayout::of(self.ui.tileset_px?, self.level.tile_size, columns)
+    }
+
+    /// The UV rectangle `[u, v, width, height]` of `tile` on this level's
+    /// tileset texture.
+    pub fn tile_uv(&self, tile: u16) -> Option<[f32; 4]> {
+        self.palette_layout()?
+            .uv_in(tile, self.ui.tileset_px?, self.level.tile_size)
+    }
+
+    /// Edit the level the game is playing: `levels_dir/<name>.amigo`.
+    ///
+    /// Unsaved changes keep the open level; that and a missing file are
+    /// reported in [`status`](Self::status).
+    pub fn follow_level(&mut self, name: &str) -> FollowLevel {
+        let path = self.levels_dir.join(format!("{name}.amigo"));
+        if path == self.path {
+            return FollowLevel::AlreadyOpen;
+        }
+        if !path.is_file() {
+            self.status = Some(format!(
+                "The game plays {name}, but {} is missing",
+                path.display()
+            ));
+            return FollowLevel::Missing;
+        }
+        if self.dirty {
+            self.status = Some(format!(
+                "The game plays {name}; this level has unsaved changes and stays open"
+            ));
+            return FollowLevel::Unsaved;
+        }
+        match self.load(path) {
+            Ok(()) => FollowLevel::Switched,
+            Err(e) => {
+                self.status = Some(e);
+                FollowLevel::Missing
             }
         }
     }
@@ -2327,5 +2486,140 @@ mod tests {
     fn preview_colours_are_stable_and_distinct() {
         assert_eq!(tile_preview_color(3), tile_preview_color(3));
         assert_ne!(tile_preview_color(1), tile_preview_color(2));
+    }
+
+    // --- docs/specs/editor-game-hints.md ---
+
+    fn place_entity(s: &mut EditorSession, kind: &str) {
+        s.level.entities.push(EntityPlacement {
+            entity_type: kind.into(),
+            x: 0.0,
+            y: 0.0,
+            properties: Default::default(),
+        });
+    }
+
+    #[test]
+    fn ac01_entity_choices_list_the_levels_types_once_and_sorted() {
+        let mut s = session();
+        for kind in ["nest", "erinnerung", "nest", "ausgang"] {
+            place_entity(&mut s, kind);
+        }
+        let choices = s.entity_type_choices();
+        assert_eq!(
+            choices,
+            [
+                "ausgang",
+                "erinnerung",
+                "nest",
+                "spawn",
+                "goal",
+                "light",
+                "emitter"
+            ]
+        );
+    }
+
+    #[test]
+    fn ac02_game_types_come_first_then_level_then_presets_without_repeats() {
+        let mut s = session();
+        for kind in ["zebra", "goal", "player_spawn"] {
+            place_entity(&mut s, kind);
+        }
+        s.ui.game_entity_types = ["player_spawn", " ", "light", "", "player_spawn", "boss "]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            s.entity_type_choices(),
+            [
+                "player_spawn",
+                "light",
+                "boss",
+                "goal",
+                "zebra",
+                "spawn",
+                "emitter"
+            ]
+        );
+        // Nothing placed, nothing declared: the presets alone.
+        assert_eq!(session().entity_type_choices(), ENTITY_PRESETS);
+    }
+
+    #[test]
+    fn ac03_palette_is_laid_out_as_the_tileset() {
+        // A 7-tile strip of 32 px tiles.
+        let strip = PaletteLayout::of((224, 32), 32, 0).unwrap();
+        assert_eq!((strip.columns, strip.rows, strip.tile_count()), (7, 1, 7));
+        assert_eq!(strip.uv(1), Some([0.0, 0.0, 1.0 / 7.0, 1.0]));
+        let last = strip.uv(7).unwrap();
+        assert!((last[0] - 6.0 / 7.0).abs() < 1e-6 && last[2] == 1.0 / 7.0);
+        assert_eq!((strip.uv(0), strip.uv(8)), (None, None));
+
+        // A 4 x 3 sheet, numbered row by row; a ragged edge is ignored.
+        let sheet = PaletteLayout::of((70, 50), 16, 0).unwrap();
+        assert_eq!((sheet.columns, sheet.rows, sheet.tile_count()), (4, 3, 12));
+        let [u, v, w, h] = sheet.uv_in(6, (70, 50), 16).unwrap(); // second row, second column
+        assert!((u - 16.0 / 70.0).abs() < 1e-6 && (v - 16.0 / 50.0).abs() < 1e-6);
+        assert!((w - 16.0 / 70.0).abs() < 1e-6 && (h - 16.0 / 50.0).abs() < 1e-6);
+
+        // `tileset_columns` narrows the sheet; more columns than fit do not count.
+        let hinted = PaletteLayout::of((64, 64), 16, 2).unwrap();
+        assert_eq!(
+            (hinted.columns, hinted.rows, hinted.tile_count()),
+            (2, 4, 8)
+        );
+        assert_eq!(PaletteLayout::of((64, 64), 16, 9).unwrap().columns, 4);
+
+        // The session reads tile size and columns from the level.
+        let mut s = session();
+        s.ui.tileset_px = Some((48, 32));
+        let layout = s.palette_layout().unwrap();
+        assert_eq!((layout.columns, layout.rows), (3, 2));
+        s.level
+            .metadata
+            .insert("tileset_columns".into(), "2".into());
+        assert_eq!(s.palette_layout().unwrap().columns, 2);
+    }
+
+    #[test]
+    fn ac04_no_layout_without_a_usable_tileset() {
+        assert_eq!(PaletteLayout::of((224, 32), 0, 0), None);
+        assert_eq!(PaletteLayout::of((16, 16), 32, 0), None);
+        assert_eq!(PaletteLayout::of((0, 0), 16, 0), None);
+        let mut s = session();
+        assert_eq!(s.palette_layout(), None, "tileset size unknown");
+        s.ui.tileset_px = Some((8, 8));
+        assert_eq!(s.palette_layout(), None, "smaller than one 16 px tile");
+        assert_eq!(FALLBACK_PALETTE_TILES, 32);
+        // A huge sheet stops at the last tile id.
+        let huge = PaletteLayout::of((4096, 4096), 1, 0).unwrap();
+        assert_eq!(huge.tile_count(), u16::MAX);
+    }
+
+    #[test]
+    fn ac05_follow_level_switches_unless_unsaved_or_missing() {
+        let dir = temp_dir();
+        let a = dir.join("a.amigo");
+        let b = dir.join("b.amigo");
+        save_level(&a, &AmigoLevel::new("a", 4, 4, 16)).unwrap();
+        save_level(&b, &AmigoLevel::new("b", 6, 5, 16)).unwrap();
+        let mut s = EditorSession::open(&dir);
+        assert_eq!(s.path, a);
+
+        s.status = None;
+        assert_eq!(s.follow_level("a"), FollowLevel::AlreadyOpen);
+        assert_eq!(s.status, None, "nothing to report");
+
+        assert_eq!(s.follow_level("b"), FollowLevel::Switched);
+        assert_eq!((s.path.clone(), s.level.width), (b.clone(), 6));
+
+        assert_eq!(s.follow_level("nope"), FollowLevel::Missing);
+        assert_eq!(s.path, b);
+        assert!(s.status.as_deref().is_some_and(|m| m.contains("nope")));
+
+        s.dirty = true;
+        assert_eq!(s.follow_level("a"), FollowLevel::Unsaved);
+        assert_eq!(s.path, b, "unsaved changes keep the open level");
+        assert!(s.status.as_deref().is_some_and(|m| m.contains("unsaved")));
     }
 }
