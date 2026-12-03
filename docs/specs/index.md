@@ -286,6 +286,7 @@ engine ever called them.
 | [amigo-theme](amigo-theme.md) | todo | amigo_render, amigo_editor | tooling/editor |
 | [editor-game-hints](editor-game-hints.md) | todo | amigo_editor, amigo_engine, amigo_render | tooling/editor |
 | [tile-box-movement](tile-box-movement.md) | todo | amigo_core, amigo_engine | engine/physics |
+| [solid-layers](solid-layers.md) | todo | amigo_core, amigo_editor | tooling/editor, tile-box-movement |
 | [ai-pipelines/agent-api](ai-pipelines/agent-api.md)       | done   | amigo_api         | engine/core                   |
 | [ai-pipelines/tidal-pipeline](ai-pipelines/tidal-pipeline.md) | done  | amigo_audio_pipeline | engine/audio, ai-pipelines/audiogen |
 | [config/amigo-toml](config/amigo-toml.md)                 | done   | --                | --                            |
