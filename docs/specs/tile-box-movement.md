@@ -3,7 +3,7 @@ status: todo
 created: 2026-12-03
 size: S
 crates: [amigo_core, amigo_engine]
-design: [engine/collision.md, conventions.md]
+design: [engine/physics.md, conventions.md]
 ---
 
 # Moving a box through a tile grid
@@ -71,15 +71,16 @@ That game computes in `f32` (its ADR-003: single player, no replays); the engine
 
 | AC    | Test | Status | Commit |
 | ----- | ---- | ------ | ------ |
-| AC-01 |      | open   |        |
-| AC-02 |      | open   |        |
-| AC-03 |      | open   |        |
-| AC-04 |      | open   |        |
-| AC-05 |      | open   |        |
-| AC-06 |      | open   |        |
-| AC-07 |      | open   |        |
-| AC-08 |      | open   |        |
+| AC-01 | `ac01_a_box_overlaps_when_any_cell_in_its_range_is_solid`, `ac01_a_box_taller_than_a_tile_is_tested_in_every_row_it_spans` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-02 | `ac02_cells_are_floored_also_below_zero_for_both_scalars` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-03 | `ac03_ac04_x_moves_first_then_y_at_the_new_x` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-04 | `ac03_ac04_x_moves_first_then_y_at_the_new_x`, `a_box_that_starts_inside_can_leave_along_a_free_axis` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-05 | `ac05_a_diagonal_move_into_an_inner_corner_moves_along_x_only` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-06 | `ac06_fix_and_f32_agree_on_exactly_representable_values` (crates/amigo_core/tests/tile_move.rs) | built |        |
+| AC-07 | `a_box_moves_through_a_loaded_levels_collision_layer` (crates/amigo_engine/tests/levels.rs) | built |        |
+| AC-08 | `ac08_a_hundred_thousand_moves_are_fast` (crates/amigo_core/tests/tile_move.rs); the 50 ms limit applies with `--release`, a debug run allows 1 s | built |        |
 
 ## Decisions
 
 - 2026-12-03: Generic over the coordinate type instead of `Fix` only, because the first user computes in `f32` (Threadwalker ADR-003, point 3). Simulation code keeps using the `Fix` variant; nothing here stores state.
+- 2026-12-03 (spec-build): The tests were red first (the module did not exist), then green. The first version of the AC-08 test never reached a wall; its deltas now drift.

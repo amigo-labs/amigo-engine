@@ -285,7 +285,7 @@ engine ever called them.
 | [artgen-backend-abstraction](artgen-backend-abstraction.md) | done | amigo_artgen, amigo_comfyui | ai-pipelines/artgen     |
 | [amigo-theme](amigo-theme.md) | todo | amigo_render, amigo_editor | tooling/editor |
 | [editor-game-hints](editor-game-hints.md) | todo | amigo_editor, amigo_engine, amigo_render | tooling/editor |
-| [tile-box-movement](tile-box-movement.md) | todo | amigo_core, amigo_engine | engine/collision |
+| [tile-box-movement](tile-box-movement.md) | todo | amigo_core, amigo_engine | engine/physics |
 | [ai-pipelines/agent-api](ai-pipelines/agent-api.md)       | done   | amigo_api         | engine/core                   |
 | [ai-pipelines/tidal-pipeline](ai-pipelines/tidal-pipeline.md) | done  | amigo_audio_pipeline | engine/audio, ai-pipelines/audiogen |
 | [config/amigo-toml](config/amigo-toml.md)                 | done   | --                | --                            |

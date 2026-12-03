@@ -210,6 +210,14 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Added — moving a box through tiles (docs/specs/tile-box-movement.md)
+
+- **`amigo_core::tile_move`**: `box_overlaps_solid` and `move_box` move an
+  axis-aligned box through a grid the caller describes with
+  `solid(column, row)`, x before y, reporting the blocked axes in `BoxMove`.
+  One implementation for `Fix` and `f32` coordinates (`GridScalar`). All four
+  are in the prelude.
+
 ### Added — the editor knows the game (docs/specs/editor-game-hints.md)
 
 - **`GameContext::set_editor_level`** names the level the game is playing;

@@ -48,6 +48,7 @@ pub mod simulation;
 pub mod spline;
 pub mod state_rewind;
 pub mod status_effect;
+pub mod tile_move;
 pub mod time;
 pub mod timeline;
 pub mod turn_combat;
