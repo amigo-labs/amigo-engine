@@ -235,6 +235,7 @@ fn draw_properties_panel(
                 if let Some(i) = picked {
                     session.state.selected_layer = i;
                 }
+                layer_buttons(ui, session);
                 // Whether the selected layer's tiles block movement (ADR-0015).
                 let selected = session.state.selected_layer;
                 if let Some(mut solid) = session.level.layers.get(selected).map(|l| l.solid)
@@ -294,6 +295,30 @@ fn level_info(ui: &mut egui::Ui, level: &AmigoLevel) {
             ui.end_row();
         }
     });
+}
+
+/// "Add layer" with its name field, and "Remove layer" for the selected one.
+fn layer_buttons(ui: &mut egui::Ui, session: &mut EditorSession) {
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut session.ui.new_layer)
+                .hint_text("new layer")
+                .desired_width(90.0),
+        );
+        if ui.button("Add layer").clicked() {
+            let name = std::mem::take(&mut session.ui.new_layer);
+            if let Err(e) = session.add_layer(&name) {
+                session.status = Some(e);
+                session.ui.new_layer = name;
+            }
+        }
+    });
+    if session.level.layers.len() > 1 && ui.button("Remove layer").clicked() {
+        let selected = session.state.selected_layer;
+        if let Err(e) = session.remove_layer(selected) {
+            session.status = Some(e);
+        }
+    }
 }
 
 /// A layer's name in the layer list; solid layers carry a mark.

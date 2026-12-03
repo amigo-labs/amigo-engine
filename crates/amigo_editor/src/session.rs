@@ -75,6 +75,8 @@ pub struct EditorUiState {
     pub new_property: String,
     /// The tileset field, before it is applied.
     pub tileset: Option<String>,
+    /// The name typed for a layer about to be added.
+    pub new_layer: String,
     /// The auto-decorate dialog: tiles (comma separated) and density.
     pub decorate: Option<(String, f32)>,
     /// The theme picked in View ▸ Theme.
@@ -317,6 +319,7 @@ impl EditorSession {
         self.finish_stroke();
         let undone = self.state.undo_in(&mut self.level);
         self.dirty |= undone;
+        self.keep_layer_selection();
         undone
     }
 
@@ -324,7 +327,31 @@ impl EditorSession {
         self.finish_stroke();
         let redone = self.state.redo_in(&mut self.level);
         self.dirty |= redone;
+        self.keep_layer_selection();
         redone
+    }
+
+    /// The selected layer is always one that exists (layers come and go
+    /// with `add_layer`, `remove_layer`, undo and redo).
+    fn keep_layer_selection(&mut self) {
+        let last = self.level.layers.len().saturating_sub(1);
+        self.state.selected_layer = self.state.selected_layer.min(last);
+    }
+
+    /// Append an empty layer called `name` and select it.
+    pub fn add_layer(&mut self, name: &str) -> Result<(), String> {
+        let cmd = EditorCommand::add_layer(&self.level, name)?;
+        self.execute(cmd)?;
+        self.state.selected_layer = self.level.layers.len() - 1;
+        Ok(())
+    }
+
+    /// Remove layer `index` with its tiles. The level keeps at least one layer.
+    pub fn remove_layer(&mut self, index: usize) -> Result<(), String> {
+        let cmd = EditorCommand::remove_layer(&self.level, index)?;
+        self.execute(cmd)?;
+        self.keep_layer_selection();
+        Ok(())
     }
 
     /// Write the level to [`path`](Self::path). Returns the path written.
@@ -2696,5 +2723,76 @@ mod tests {
         let back = amigo_core::level::load_level(&dir.join("t.amigo")).expect("loads");
         assert!(back.layers[0].solid);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- Feature spec docs/specs/editor-layers.md ---
+
+    #[test]
+    fn layers_ac01_adding_a_layer_appends_selects_and_undoes() {
+        let mut s = session();
+        assert_eq!(s.level.layers.len(), 1);
+        s.add_layer("  fence ").expect("a new name");
+        assert_eq!(s.level.layers.len(), 2);
+        let layer = &s.level.layers[1];
+        assert_eq!(layer.name, "fence", "trimmed");
+        assert_eq!(layer.tiles, vec![0; 80]);
+        assert!(layer.visible && !layer.solid);
+        assert_eq!(s.state.selected_layer, 1);
+        assert!(s.dirty);
+        assert_eq!(s.state.undo_stack.len(), 1);
+        assert!(s.undo());
+        assert_eq!(s.level.layers.len(), 1);
+        assert_eq!(s.state.selected_layer, 0, "AC-05");
+        assert!(s.redo());
+        assert_eq!(s.level.layers[1].name, "fence");
+    }
+
+    #[test]
+    fn layers_ac02_empty_and_duplicate_names_are_refused() {
+        let mut s = session();
+        let empty = s.add_layer("   ").expect_err("empty");
+        assert!(empty.contains("name"), "{empty}");
+        let existing = s.level.layers[0].name.clone();
+        let duplicate = s.add_layer(&existing).expect_err("duplicate");
+        assert!(duplicate.contains(&existing), "{duplicate}");
+        assert_eq!(s.level.layers.len(), 1);
+        assert!(s.state.undo_stack.is_empty() && !s.dirty);
+    }
+
+    #[test]
+    fn layers_ac03_removing_a_layer_is_undone_with_tiles_and_flags() {
+        let mut s = session();
+        s.add_layer("walls").unwrap();
+        s.add_layer("top").unwrap();
+        s.level.layers[1].tiles[5] = 7;
+        s.level.layers[1].solid = true;
+        let before = s.level.layers.clone();
+        s.remove_layer(1).expect("three layers");
+        let names: Vec<&str> = s.level.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, [before[0].name.as_str(), "top"]);
+        assert!(s.undo());
+        assert_eq!(s.level.layers, before, "same position, tiles and flags");
+    }
+
+    #[test]
+    fn layers_ac04_ac05_the_last_layer_stays_and_the_selection_stays_valid() {
+        let mut s = session();
+        let last = s.remove_layer(0).expect_err("only one layer");
+        assert!(last.contains("only layer"), "{last}");
+        assert!(s.remove_layer(9).is_err(), "no such layer");
+        assert_eq!(s.level.layers.len(), 1);
+
+        s.add_layer("a").unwrap();
+        s.add_layer("b").unwrap();
+        assert_eq!(s.state.selected_layer, 2);
+        s.remove_layer(2).unwrap();
+        assert_eq!(s.state.selected_layer, 1, "moves to the new last layer");
+        s.remove_layer(0).unwrap();
+        assert_eq!(s.state.selected_layer, 0);
+        assert!(s.undo() && s.undo());
+        assert!(s.state.selected_layer < s.level.layers.len());
+        while s.undo() {}
+        assert_eq!(s.level.layers.len(), 1);
+        assert_eq!(s.state.selected_layer, 0);
     }
 }

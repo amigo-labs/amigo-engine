@@ -66,15 +66,16 @@ The editor paints on the layers a level file already has; it cannot add one. A d
 
 | AC    | Test | Status | Commit |
 | ----- | ---- | ------ | ------ |
-| AC-01 |      | open   |        |
-| AC-02 |      | open   |        |
-| AC-03 |      | open   |        |
-| AC-04 |      | open   |        |
-| AC-05 |      | open   |        |
-| AC-06 |      | open   |        |
-| AC-07 |      | open   |        |
-| AC-08 |      | open   |        |
+| AC-01 | `layers_ac01_adding_a_layer_appends_selects_and_undoes` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-02 | `layers_ac02_empty_and_duplicate_names_are_refused` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-03 | `layers_ac03_removing_a_layer_is_undone_with_tiles_and_flags` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-04 | `layers_ac04_ac05_the_last_layer_stays_and_the_selection_stays_valid` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-05 | `layers_ac04_ac05_the_last_layer_stays_and_the_selection_stays_valid`, `layers_ac01_adding_a_layer_appends_selects_and_undoes` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-06 | `layers_ac06_a_level_layer_is_drawn_from_the_tileset_grid_at_an_offset`, `layers_ac06_only_cells_in_view_are_drawn` (crates/amigo_engine/tests/sprites_and_tilemaps.rs) | built |        |
+| AC-07 | `layers_ac07_nothing_is_drawn_for_what_cannot_be_drawn` (crates/amigo_engine/tests/sprites_and_tilemaps.rs) | built |        |
+| AC-08 | manual: Claude checked in a virtual 1080p window (Xvfb, lavapipe) through Threadwalker, 2026-12-03: the panel shows the name field, "Add layer" and "Remove layer"; a layer `zaun` was added (it became the selected layer), three tiles painted on it, "Solid" ticked, saved; the file holds the layer and the running game drew it and stopped the player at it. "Remove layer" was not clicked in the window (covered by tests). Not checked on a real monitor | built |        |
 
 ## Decisions
 
 - 2026-12-03: `draw_level_layer` takes an offset instead of relying on the engine camera, because the first user draws in its own design coordinates.
+- 2026-12-03 (spec-build): Tests were red first in both crates (the methods did not exist).

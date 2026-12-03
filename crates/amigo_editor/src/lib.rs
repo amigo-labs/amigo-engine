@@ -115,6 +115,10 @@ pub enum EditorCommand {
         old: Option<String>,
         new: Option<String>,
     },
+    /// Insert `layer` at `index` in `AmigoLevel::layers`.
+    AddLayer { index: usize, layer: LayerData },
+    /// Remove the layer at `index` (which must be `layer`).
+    RemoveLayer { index: usize, layer: LayerData },
     /// Flag layer `layer` (whose flag must be `old` now) as solid or not
     /// (ADR-0015).
     SetLayerSolid { layer: usize, old: bool, new: bool },
@@ -226,6 +230,14 @@ impl EditorCommand {
                 old: new.clone(),
                 new: old.clone(),
             },
+            EditorCommand::AddLayer { index, layer } => EditorCommand::RemoveLayer {
+                index: *index,
+                layer: layer.clone(),
+            },
+            EditorCommand::RemoveLayer { index, layer } => EditorCommand::AddLayer {
+                index: *index,
+                layer: layer.clone(),
+            },
             EditorCommand::SetLayerSolid { layer, old, new } => EditorCommand::SetLayerSolid {
                 layer: *layer,
                 old: *new,
@@ -235,6 +247,46 @@ impl EditorCommand {
                 EditorCommand::Batch(commands.iter().rev().map(Self::inverse).collect())
             }
         }
+    }
+
+    /// Append an empty, visible, non-solid layer called `name` (trimmed).
+    /// Refused when the name is empty or taken.
+    pub fn add_layer(level: &AmigoLevel, name: &str) -> Result<Self, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a layer needs a name".to_string());
+        }
+        if level.layer_index(name).is_some() {
+            return Err(format!("there is already a layer named '{name}'"));
+        }
+        Ok(EditorCommand::AddLayer {
+            index: level.layers.len(),
+            layer: LayerData {
+                name: name.to_string(),
+                tiles: vec![0; grid_len(level.width, level.height)],
+                visible: true,
+                solid: false,
+            },
+        })
+    }
+
+    /// Remove layer `index`, remembering it for undo. Refused for a layer
+    /// that does not exist and for the level's only layer.
+    pub fn remove_layer(level: &AmigoLevel, index: usize) -> Result<Self, String> {
+        let layer = level
+            .layers
+            .get(index)
+            .ok_or_else(|| format!("no layer at index {index}"))?;
+        if level.layers.len() == 1 {
+            return Err(format!(
+                "'{}' is the only layer; a level keeps at least one",
+                layer.name
+            ));
+        }
+        Ok(EditorCommand::RemoveLayer {
+            index,
+            layer: layer.clone(),
+        })
     }
 
     /// Flag layer `layer` as solid or not. `None` when there is no such layer
@@ -487,6 +539,22 @@ fn check(level: &AmigoLevel, cmd: &EditorCommand) -> Result<(), String> {
                 Err(format!("metadata '{key}' changed underneath the command"))
             }
         }
+        EditorCommand::AddLayer { index, .. } if *index > level.layers.len() => Err(format!(
+            "layer index {index} is past the end ({} layers)",
+            level.layers.len()
+        )),
+        EditorCommand::AddLayer { layer, .. } => {
+            if layer.tiles.len() == grid_len(level.width, level.height) {
+                Ok(())
+            } else {
+                Err(format!("layer '{}' does not fit the level", layer.name))
+            }
+        }
+        EditorCommand::RemoveLayer { index, layer } => match level.layers.get(*index) {
+            Some(l) if l == layer => Ok(()),
+            Some(_) => Err(format!("layer {index} changed underneath the command")),
+            None => Err(format!("no layer at index {index}")),
+        },
         EditorCommand::SetLayerSolid { layer, old, .. } => match level.layers.get(*layer) {
             Some(l) if l.solid == *old => Ok(()),
             Some(_) => Err(format!("layer {layer} changed underneath the command")),
@@ -578,6 +646,10 @@ fn apply_checked(level: &mut AmigoLevel, cmd: &EditorCommand) {
                 level.metadata.remove(key);
             }
         },
+        EditorCommand::AddLayer { index, layer } => level.layers.insert(*index, layer.clone()),
+        EditorCommand::RemoveLayer { index, .. } => {
+            level.layers.remove(*index);
+        }
         EditorCommand::SetLayerSolid { layer, new, .. } => level.layers[*layer].solid = *new,
         EditorCommand::Batch(commands) => {
             for c in commands {

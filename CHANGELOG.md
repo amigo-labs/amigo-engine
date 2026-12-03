@@ -210,6 +210,16 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Added — layers in the editor, drawing a level layer (docs/specs/editor-layers.md)
+
+- **Editor:** "Add layer" (with a name field) and "Remove layer" in the
+  properties panel, both undoable (`EditorCommand::AddLayer` /
+  `RemoveLayer`, `EditorSession::add_layer` / `remove_layer`). A level keeps
+  at least one layer; names are unique.
+- **`DrawContext::draw_level_layer(layer, tile_size, tileset, origin)`** draws
+  one `TileLayerData` of a loaded level from a tileset grid at an offset,
+  culled to the view.
+
 ### Added — solid tile layers (docs/specs/solid-layers.md, ADR-0015)
 
 - **`solid` on a tile layer** in the `.amigo` format (`LayerData`,
