@@ -115,6 +115,9 @@ pub enum EditorCommand {
         old: Option<String>,
         new: Option<String>,
     },
+    /// Flag layer `layer` (whose flag must be `old` now) as solid or not
+    /// (ADR-0015).
+    SetLayerSolid { layer: usize, old: bool, new: bool },
     /// Several commands as one undo step: a brush stroke, a flood fill, a
     /// filled rectangle. Applied in order, undone in reverse.
     Batch(Vec<EditorCommand>),
@@ -223,10 +226,26 @@ impl EditorCommand {
                 old: new.clone(),
                 new: old.clone(),
             },
+            EditorCommand::SetLayerSolid { layer, old, new } => EditorCommand::SetLayerSolid {
+                layer: *layer,
+                old: *new,
+                new: *old,
+            },
             EditorCommand::Batch(commands) => {
                 EditorCommand::Batch(commands.iter().rev().map(Self::inverse).collect())
             }
         }
+    }
+
+    /// Flag layer `layer` as solid or not. `None` when there is no such layer
+    /// or nothing changes.
+    pub fn set_layer_solid(level: &AmigoLevel, layer: usize, solid: bool) -> Option<Self> {
+        let old = level.layers.get(layer)?.solid;
+        (old != solid).then_some(EditorCommand::SetLayerSolid {
+            layer,
+            old,
+            new: solid,
+        })
     }
 
     /// Replace entity `index` with `new`, remembering the old one. `None`
@@ -468,6 +487,11 @@ fn check(level: &AmigoLevel, cmd: &EditorCommand) -> Result<(), String> {
                 Err(format!("metadata '{key}' changed underneath the command"))
             }
         }
+        EditorCommand::SetLayerSolid { layer, old, .. } => match level.layers.get(*layer) {
+            Some(l) if l.solid == *old => Ok(()),
+            Some(_) => Err(format!("layer {layer} changed underneath the command")),
+            None => Err(format!("no layer at index {layer}")),
+        },
         EditorCommand::Batch(commands) => {
             // Entity and path indices shift as a batch runs, so check each
             // step against the level as it will be by then.
@@ -554,6 +578,7 @@ fn apply_checked(level: &mut AmigoLevel, cmd: &EditorCommand) {
                 level.metadata.remove(key);
             }
         },
+        EditorCommand::SetLayerSolid { layer, new, .. } => level.layers[*layer].solid = *new,
         EditorCommand::Batch(commands) => {
             for c in commands {
                 apply_checked(level, c);

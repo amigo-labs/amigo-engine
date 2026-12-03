@@ -19,6 +19,10 @@ pub struct TileLayerData {
     pub height: u32,
     #[serde(default = "visible_by_default")]
     pub visible: bool,
+    /// Tiles of this layer block movement (ADR-0015); see
+    /// [`LoadedLevel::is_solid`].
+    #[serde(default, skip_serializing_if = "crate::level::is_false")]
+    pub solid: bool,
 }
 
 fn visible_by_default() -> bool {
@@ -134,6 +138,7 @@ impl From<crate::level::AmigoLevel> for LoadedLevel {
                     width,
                     height,
                     visible: l.visible,
+                    solid: l.solid,
                 })
                 .collect(),
             entities: level
@@ -283,6 +288,51 @@ impl LoadedLevel {
         }
     }
 
+    /// Whether the cell blocks movement: it lies outside the level, or a
+    /// layer flagged `solid` has a tile other than 0 there (ADR-0015). Hidden
+    /// layers count. Takes signed indices so it can be the `solid` rule of
+    /// [`crate::tile_move::move_box`]:
+    ///
+    /// ```
+    /// use amigo_core::level_loader::load_level_from_str;
+    /// use amigo_core::tile_move::move_box;
+    ///
+    /// let level = load_level_from_str(
+    ///     r#"(name: "l", width: 3, height: 1, tile_size: 16,
+    ///         layers: [(name: "walls", tiles: [0, 0, 1], solid: true)])"#,
+    /// )
+    /// .unwrap();
+    /// let moved = move_box((8.0_f32, 8.0), (30.0, 0.0), (4.0, 4.0), 16, |c, r| {
+    ///     level.is_solid(c, r)
+    /// });
+    /// assert!(moved.blocked_x);
+    /// ```
+    pub fn is_solid(&self, column: i32, row: i32) -> bool {
+        let (Ok(x), Ok(y)) = (u32::try_from(column), u32::try_from(row)) else {
+            return true;
+        };
+        if x >= self.width || y >= self.height {
+            return true;
+        }
+        self.layers
+            .iter()
+            .any(|l| l.solid && x < l.width && y < l.height && l.tile(x, y) != 0)
+    }
+
+    /// [`is_solid`](Self::is_solid) for every cell of the level, row by row.
+    /// Allocates; meant for load time.
+    pub fn solid_grid(&self) -> Vec<bool> {
+        (0..self.height as i32)
+            .flat_map(|row| (0..self.width as i32).map(move |column| (column, row)))
+            .map(|(column, row)| self.is_solid(column, row))
+            .collect()
+    }
+
+    /// Whether any layer is flagged `solid`.
+    pub fn has_solid_layers(&self) -> bool {
+        self.layers.iter().any(|l| l.solid)
+    }
+
     /// Extract spawn points (entities of type "spawn" or a given type).
     pub fn spawn_points(&self, entity_type: &str) -> Vec<(f32, f32)> {
         self.entities
@@ -339,6 +389,7 @@ mod tests {
                     width: 4,
                     height: 4,
                     visible: true,
+                    solid: false,
                 },
                 TileLayerData {
                     name: "collision".to_string(),
@@ -346,6 +397,7 @@ mod tests {
                     width: 4,
                     height: 4,
                     visible: false,
+                    solid: false,
                 },
             ],
             entities: vec![

@@ -294,6 +294,7 @@ mod tests {
             width: 2,
             height: 2,
             visible: false,
+            solid: false,
         };
         let tiles = TileLayer::from_level(&layer);
         assert_eq!((tiles.width, tiles.height, tiles.visible), (2, 2, false));

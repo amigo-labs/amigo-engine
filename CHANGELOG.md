@@ -210,6 +210,19 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Added — solid tile layers (docs/specs/solid-layers.md, ADR-0015)
+
+- **`solid` on a tile layer** in the `.amigo` format (`LayerData`,
+  `TileLayerData`): the layer's tiles block movement. Default `false`, and
+  not written while `false`, so existing levels load and save unchanged.
+  Struct literals of the two types need the new field.
+- **`LoadedLevel::is_solid(column, row)`**, `solid_grid()` and
+  `has_solid_layers()`. `is_solid` is true outside the level and plugs into
+  `tile_move::move_box` as its `solid` rule.
+- **Editor:** a "Solid" checkbox for the selected layer (undoable,
+  `EditorCommand::SetLayerSolid`), solid layers are marked in the layer list,
+  and the `editor` property lists them as `solid_layers`.
+
 ### Added — moving a box through tiles (docs/specs/tile-box-movement.md)
 
 - **`amigo_core::tile_move`**: `box_overlaps_solid` and `move_box` move an

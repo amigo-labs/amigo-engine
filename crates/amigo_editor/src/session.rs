@@ -516,6 +516,7 @@ impl EditorSession {
                     name: layer.to_string(),
                     tiles,
                     visible: true,
+                    solid: false,
                 });
                 level.layers.len() - 1
             }
@@ -1635,6 +1636,13 @@ impl EditorSession {
             "height": self.level.height,
             "tile_size": self.level.tile_size,
             "layers": self.level.layers.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
+            "solid_layers": self
+                .level
+                .layers
+                .iter()
+                .filter(|l| l.solid)
+                .map(|l| l.name.clone())
+                .collect::<Vec<_>>(),
             "entities": self.level.entities.len(),
             "paths": self.level.paths.len(),
             "zones": self.level.zones.len(),
@@ -2316,6 +2324,7 @@ mod tests {
             name: "collision".into(),
             tiles: vec![0; 80],
             visible: true,
+            solid: false,
         });
         // A wall down column 5 with a gap in the bottom row.
         for y in 0..7 {
@@ -2621,5 +2630,71 @@ mod tests {
         assert_eq!(s.follow_level("a"), FollowLevel::Unsaved);
         assert_eq!(s.path, b, "unsaved changes keep the open level");
         assert!(s.status.as_deref().is_some_and(|m| m.contains("unsaved")));
+    }
+
+    // --- Feature spec docs/specs/solid-layers.md ---
+
+    #[test]
+    fn solid_ac06_setting_a_layers_flag_is_undoable_and_marks_the_level_modified() {
+        let mut s = session();
+        assert!(!s.level.layers[0].solid && !s.dirty);
+        let cmd = EditorCommand::set_layer_solid(&s.level, 0, true).expect("a change");
+        s.execute(cmd).expect("layer 0 exists");
+        assert!(s.level.layers[0].solid);
+        assert!(s.dirty);
+        assert_eq!(s.state.undo_stack.len(), 1);
+        assert!(s.undo());
+        assert!(!s.level.layers[0].solid);
+        assert!(s.redo());
+        assert!(s.level.layers[0].solid);
+        // Nothing to change: no command.
+        assert_eq!(EditorCommand::set_layer_solid(&s.level, 0, true), None);
+        assert_eq!(EditorCommand::set_layer_solid(&s.level, 7, true), None);
+    }
+
+    #[test]
+    fn solid_ac06_a_command_that_does_not_fit_the_level_is_refused() {
+        let mut s = session();
+        let missing = EditorCommand::SetLayerSolid {
+            layer: 3,
+            old: false,
+            new: true,
+        };
+        assert!(s.execute(missing).is_err());
+        let stale = EditorCommand::SetLayerSolid {
+            layer: 0,
+            old: true,
+            new: false,
+        };
+        assert!(s.execute(stale).is_err());
+        assert!(!s.level.layers[0].solid);
+        assert!(s.state.undo_stack.is_empty());
+    }
+
+    #[test]
+    fn solid_ac07_the_summary_names_the_solid_layers() {
+        let mut s = session();
+        s.level.layers.push(crate::LayerData {
+            name: "walls".into(),
+            tiles: vec![0; 80],
+            visible: true,
+            solid: true,
+        });
+        assert_eq!(s.summary()["solid_layers"], serde_json::json!(["walls"]));
+        s.level.layers[1].solid = false;
+        assert_eq!(s.summary()["solid_layers"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn solid_a_saved_and_reopened_level_keeps_its_flag() {
+        let dir = temp_dir().join(format!("amigo_solid_editor_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = EditorSession::new(AmigoLevel::new("t", 4, 4, 16), dir.join("t.amigo"));
+        let cmd = EditorCommand::set_layer_solid(&s.level, 0, true).unwrap();
+        s.execute(cmd).unwrap();
+        s.save().expect("saves");
+        let back = amigo_core::level::load_level(&dir.join("t.amigo")).expect("loads");
+        assert!(back.layers[0].solid);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

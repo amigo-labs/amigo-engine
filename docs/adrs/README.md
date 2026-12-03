@@ -15,6 +15,7 @@ code's own docs cover that.
 | [0012](0012-hierarchical-scenes.md) | Hierarchical scene composition as an alternative to the flat stack |
 | [0013](0013-ai-native-interfaces.md) | AI-native interfaces: stable surface, shared world context, measurable runs |
 | [0014](0014-shared-amigo-theme.md) | The editor uses the shared amigo app theme |
+| [0015](0015-solid-layers.md) | Collision is a flag on a tile layer |
 
 ## Gaps in the numbering
 

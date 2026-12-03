@@ -226,7 +226,7 @@ fn draw_properties_panel(
                 let mut picked = None;
                 for (i, layer) in session.level.layers.iter().enumerate() {
                     if ui
-                        .selectable_label(session.state.selected_layer == i, &layer.name)
+                        .selectable_label(session.state.selected_layer == i, layer_label(layer))
                         .clicked()
                     {
                         picked = Some(i);
@@ -234,6 +234,18 @@ fn draw_properties_panel(
                 }
                 if let Some(i) = picked {
                     session.state.selected_layer = i;
+                }
+                // Whether the selected layer's tiles block movement (ADR-0015).
+                let selected = session.state.selected_layer;
+                if let Some(mut solid) = session.level.layers.get(selected).map(|l| l.solid)
+                    && ui
+                        .checkbox(&mut solid, "Solid")
+                        .on_hover_text("Tiles of this layer block movement")
+                        .changed()
+                    && let Some(cmd) =
+                        EditorCommand::set_layer_solid(&session.level, selected, solid)
+                {
+                    let _ = session.execute(cmd);
                 }
 
                 if session.state.tool == EditorTool::PlaceEntity {
@@ -282,6 +294,15 @@ fn level_info(ui: &mut egui::Ui, level: &AmigoLevel) {
             ui.end_row();
         }
     });
+}
+
+/// A layer's name in the layer list; solid layers carry a mark.
+pub(crate) fn layer_label(layer: &crate::LayerData) -> String {
+    if layer.solid {
+        format!("{} [solid]", layer.name)
+    } else {
+        layer.name.clone()
+    }
 }
 
 /// The sprite the level's tiles are drawn with (`metadata["tileset"]`).

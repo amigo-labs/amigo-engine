@@ -20,10 +20,19 @@ pub struct LayerData {
     pub tiles: Vec<u16>,
     #[serde(default = "visible_by_default")]
     pub visible: bool,
+    /// Tiles of this layer block movement (ADR-0015). Left out of the file
+    /// while `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub solid: bool,
 }
 
 fn visible_by_default() -> bool {
     true
+}
+
+/// For `skip_serializing_if`: a flag that is off is not written.
+pub(crate) fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// A placed entity instance inside a level.
@@ -107,6 +116,7 @@ impl AmigoLevel {
                 name: "ground".to_string(),
                 tiles: vec![0; grid_len(width, height)],
                 visible: true,
+                solid: false,
             }],
             entities: Vec::new(),
             paths: Vec::new(),
