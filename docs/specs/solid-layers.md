@@ -34,7 +34,7 @@ Which cells of a level block movement is agreed by layer name in game code (`col
 - [ ] AC-04 (always): `LoadedLevel::solid_grid()` returns `width × height` values, row by row, equal to `is_solid` for every cell, and `has_solid_layers()` says whether any layer is flagged.
 - [ ] AC-05 (always): A box moves through a loaded level with `move_box` and `|c, r| level.is_solid(c, r)` and is stopped by tiles of solid layers only.
 - [ ] AC-06 (event): When the editor command that sets a layer's flag is executed, the flag changes, the level counts as modified, and undo restores the old value; redo sets it again. A command for a layer that does not exist, or whose expected old value does not match, is refused and changes nothing.
-- [ ] AC-07 (always): The editor's level summary (`editor.state`) lists for each layer whether it is solid.
+- [ ] AC-07 (always): The editor's level summary (the `editor` property) names the solid layers as `solid_layers`.
 - [ ] AC-08 (state, manual: needs a window): While a layer is selected the properties panel shows a "Solid" checkbox with its flag; ticking it changes the flag, and solid layers are marked in the layer list.
 
 ## Technical notes
@@ -68,15 +68,17 @@ Which cells of a level block movement is agreed by layer name in game code (`col
 
 | AC    | Test | Status | Commit |
 | ----- | ---- | ------ | ------ |
-| AC-01 |      | open   |        |
-| AC-02 |      | open   |        |
-| AC-03 |      | open   |        |
-| AC-04 |      | open   |        |
-| AC-05 |      | open   |        |
-| AC-06 |      | open   |        |
-| AC-07 |      | open   |        |
-| AC-08 |      | open   |        |
+| AC-01 | `ac01_the_flag_is_read_and_defaults_to_not_solid` (crates/amigo_core/tests/solid_layers.rs) | built |        |
+| AC-02 | `ac02_only_solid_layers_write_the_field` (crates/amigo_core/tests/solid_layers.rs), `solid_a_saved_and_reopened_level_keeps_its_flag` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-03 | `ac03_a_cell_is_solid_outside_the_level_or_under_a_solid_layers_tile`, `a_solid_layer_smaller_than_the_level_is_free_outside_its_own_grid` (crates/amigo_core/tests/solid_layers.rs) | built |        |
+| AC-04 | `ac04_the_grid_matches_is_solid_and_reports_whether_any_layer_is_flagged` (crates/amigo_core/tests/solid_layers.rs) | built |        |
+| AC-05 | `ac05_a_box_moves_through_the_level_and_stops_at_solid_tiles_only` (crates/amigo_core/tests/solid_layers.rs), doc test of `LoadedLevel::is_solid` | built |        |
+| AC-06 | `solid_ac06_setting_a_layers_flag_is_undoable_and_marks_the_level_modified`, `solid_ac06_a_command_that_does_not_fit_the_level_is_refused` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-07 | `solid_ac07_the_summary_names_the_solid_layers` (crates/amigo_editor/src/session.rs) | built |        |
+| AC-08 | manual: Claude checked in a virtual 1080p window (Xvfb, lavapipe) through Threadwalker, 2026-12-03: the properties panel shows "Solid" for the selected layer, solid layers read `mauer [solid]` in the list; unticking `dach` and saving removed the field from the file, the running game reloaded the level and the player walked across the former roof. Not checked on a real monitor | built |        |
 
 ## Decisions
 
 - 2026-12-03: Flag on the layer rather than a collision grid; ADR-0015.
+- 2026-12-03 (spec-build): Tests were red first in both crates (the field and the command did not exist).
+- 2026-12-03 (spec-build): The summary keeps `layers` as a list of names and adds `solid_layers`, so API clients that read `layers` are not broken.
