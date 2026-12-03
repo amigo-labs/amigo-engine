@@ -210,6 +210,42 @@ Notable changes per release. Format loosely follows
 - **`amigo_net::wire`.** Bounds-checked little-endian `ByteWriter` and
   `ByteReader`.
 
+### Added — moving a box through tiles (docs/specs/tile-box-movement.md)
+
+- **`amigo_core::tile_move`**: `box_overlaps_solid` and `move_box` move an
+  axis-aligned box through a grid the caller describes with
+  `solid(column, row)`, x before y, reporting the blocked axes in `BoxMove`.
+  One implementation for `Fix` and `f32` coordinates (`GridScalar`). All four
+  are in the prelude.
+
+### Added — the editor knows the game (docs/specs/editor-game-hints.md)
+
+- **`GameContext::set_editor_level`** names the level the game is playing;
+  F9 opens that file instead of the first one it finds (unsaved changes keep
+  the open level).
+- **`GameContext::set_editor_entity_types`** declares the entity types a game
+  reads from levels. The entity tool offers them first, then the types
+  already placed in the level, then the presets.
+- **The tile palette is the tileset:** one swatch per tile, drawn with the
+  tile's image when the game has loaded the tileset, instead of 32 numbered
+  colour swatches.
+- Both calls exist without the `editor` feature and do nothing there.
+
+### Fixed — editor overlay
+
+- **The editor no longer panics on its first frame in debug builds.** egui
+  0.37 asserts that a frame's texture changes are emptied before they are
+  dropped; the overlay renderer now clears them after applying them.
+- **A closed editor no longer takes keys from the game.** With the `editor`
+  feature built in, egui claimed Tab and other keys even while the overlay
+  was closed.
+- **Editor shortcuts survive Tab.** Tab moved egui's focus onto a button,
+  which then counted as "egui wants the keyboard": every shortcut stopped
+  working, and Tab never switched the layer. Keys now go to egui only while
+  a text field is being typed into.
+- **Editor labels are readable again.** egui 0.37 ships no font unless
+  `default_fonts` is requested, so every label was drawn as empty boxes.
+
 ### Fixed — networking
 
 - **Packets over ~300 bytes were lost silently.** A packet was JSON with its

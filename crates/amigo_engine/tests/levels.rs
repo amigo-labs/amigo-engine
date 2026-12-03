@@ -52,3 +52,56 @@ fn level_reloaded_is_a_registered_event() {
     ctx.events.flush();
     assert!(!ctx.level_reloaded("level_01"), "one tick only");
 }
+
+/// Feature spec `docs/specs/tile-box-movement.md`, AC-07: a game moves a box
+/// through a loaded level's solid layer with what the prelude offers.
+#[test]
+fn a_box_moves_through_a_loaded_levels_collision_layer() {
+    let level = amigo_engine::amigo_core::level_loader::load_level_from_str(
+        r#"(name: "room", width: 4, height: 3, tile_size: 16,
+            layers: [(name: "walls", tiles: [1,1,1,1, 1,0,0,1, 1,1,1,1], visible: true)],
+            entities: [])"#,
+    )
+    .expect("level parses");
+    let walls = level.collision_from_layer("walls");
+    let width = level.width as i32;
+    let solid = |column: i32, row: i32| {
+        column < 0
+            || row < 0
+            || column >= width
+            || walls
+                .get((row * width + column) as usize)
+                .copied()
+                .unwrap_or(true)
+    };
+    let half = (4.0_f32, 4.0_f32);
+    assert!(!box_overlaps_solid(
+        (24.0, 24.0),
+        half,
+        level.tile_size,
+        solid
+    ));
+    // Two free cells wide: 12 pixels to the right fit, 12 more do not.
+    let step: BoxMove<f32> = move_box((24.0, 24.0), (12.0, 0.0), half, level.tile_size, solid);
+    assert_eq!((step.x, step.blocked_x), (36.0, false));
+    let step = move_box(
+        (step.x, step.y),
+        (12.0, -12.0),
+        half,
+        level.tile_size,
+        solid,
+    );
+    assert_eq!((step.x, step.y), (36.0, 24.0));
+    assert!(step.blocked_x && step.blocked_y);
+    // The same with simulation coordinates.
+    let fix = |v: i32| Fix::from_num(v);
+    let step = move_box(
+        (fix(24), fix(24)),
+        (fix(12), fix(0)),
+        (fix(4), fix(4)),
+        level.tile_size,
+        solid,
+    );
+    assert_eq!(step.x, fix(36));
+    assert_eq!(fix(36).cell(level.tile_size), 2);
+}

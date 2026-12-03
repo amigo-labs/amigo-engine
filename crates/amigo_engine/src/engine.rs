@@ -830,6 +830,14 @@ fn reload_changed_asset(
     }
 }
 
+/// Whether egui's claim on an event keeps it from the game: only while the
+/// editor is open. Closed, it draws nothing, yet egui-winit still reports
+/// keys such as Tab (focus navigation) as consumed.
+#[cfg(feature = "editor")]
+fn egui_takes_event(editor_active: bool, consumed: bool) -> bool {
+    editor_active && consumed
+}
+
 /// The editor's session, kept in `ctx.resources` so the window loop, the
 /// headless loop and the API bridge share one.
 #[cfg(feature = "editor")]
@@ -917,6 +925,52 @@ fn draw_editor_overlay(
     }
 }
 
+/// Hand the editor what the game told it: the entity types it reads, and the
+/// level it is playing (docs/specs/editor-game-hints.md).
+#[cfg(feature = "editor")]
+fn apply_editor_hints(ctx: &mut GameContext) {
+    let hints = ctx.editor_hints();
+    let Some(session) = editor_session(ctx) else {
+        return;
+    };
+    session.ui.game_entity_types = hints.entity_types;
+    if let Some(level) = hints.level
+        && session.follow_level(&level) == amigo_editor::FollowLevel::Switched
+    {
+        info!("Editor: follows the game to {level}");
+    }
+}
+
+/// The size of the open level's tileset and, once per tileset texture, its
+/// registration with egui, for the tile palette.
+#[cfg(feature = "editor")]
+fn sync_editor_tileset(
+    game_ctx: &mut GameContext,
+    renderer: &amigo_render::Renderer,
+    egui: &mut amigo_render::egui_integration::EguiRenderer,
+    registered: &mut Option<(amigo_render::TextureId, u64)>,
+) {
+    let tileset = editor_session(game_ctx)
+        .filter(|s| s.state.active)
+        .and_then(|s| s.tileset().map(str::to_string));
+    let found = tileset.and_then(|name| game_ctx.find_sprite_texture(&name));
+    let image = found.and_then(|(texture, _, _)| {
+        if let Some((known, id)) = *registered
+            && known == texture
+        {
+            return Some(id);
+        }
+        let gpu_texture = &renderer.textures.get(&texture)?.gpu_texture;
+        let id = egui.register_texture(&renderer.device, gpu_texture);
+        *registered = Some((texture, id));
+        Some(id)
+    });
+    if let Some(session) = editor_session(game_ctx) {
+        session.ui.tileset_px = found.map(|(_, w, h)| (w, h));
+        session.ui.tileset_image = image;
+    }
+}
+
 /// F9: open or close the editor. Opening releases everything the game held,
 /// since the game stops seeing input until it closes.
 #[cfg(feature = "editor")]
@@ -931,6 +985,7 @@ fn toggle_editor(ctx: &mut GameContext, pointer: &mut amigo_editor::PointerState
     *pointer = amigo_editor::PointerState::default();
     if active {
         ctx.input.release_all();
+        apply_editor_hints(ctx);
         info!("Editor opened (F9 closes it)");
     } else {
         info!("Editor closed");
@@ -1189,6 +1244,9 @@ struct EngineState {
     /// The theme the egui context shows; `EguiRenderer::new` starts dark.
     #[cfg(feature = "editor")]
     editor_theme: amigo_editor::EditorTheme,
+    /// The tileset texture registered with egui for the palette, and its id.
+    #[cfg(feature = "editor")]
+    editor_tileset: Option<(amigo_render::TextureId, u64)>,
     #[cfg(feature = "editor")]
     modifiers: winit::keyboard::ModifiersState,
     /// The root game's `init` waits for the other player of a network game.
@@ -1422,6 +1480,8 @@ impl ApplicationHandler for EngineApp {
             #[cfg(feature = "editor")]
             editor_theme: Default::default(),
             #[cfg(feature = "editor")]
+            editor_tileset: None,
+            #[cfg(feature = "editor")]
             modifiers: Default::default(),
             root_pending,
         });
@@ -1450,18 +1510,35 @@ impl ApplicationHandler for EngineApp {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else { return };
 
-        // Forward events to egui first; if consumed, skip game input
-        #[cfg(feature = "editor")]
-        let egui_consumed = state.egui.handle_window_event(&state.window, &event);
-        #[cfg(not(feature = "editor"))]
-        let egui_consumed = false;
-
         // While the editor is open, keys and buttons drive it instead of the
         // game (releases of what the game holds still reach it).
         #[cfg(feature = "editor")]
         let editor_active = editor_session(&mut state.game_ctx).is_some_and(|s| s.state.active);
         #[cfg(not(feature = "editor"))]
         let editor_active = false;
+
+        // egui sees every event, so its modifier and pointer state is current
+        // when the editor opens; whether that takes the event from the game
+        // is `egui_takes_event`.
+        #[cfg(feature = "editor")]
+        let egui_consumed = if matches!(event, WindowEvent::KeyboardInput { .. }) {
+            // Keys are egui's only while a text field is being typed into.
+            // Otherwise they are shortcuts, and egui does not see them: Tab
+            // would move its focus onto a button, and Space or Enter would
+            // then press that button on top of the shortcut.
+            let typing = state.egui.wants_text_input();
+            if typing {
+                state.egui.handle_window_event(&state.window, &event);
+            }
+            egui_takes_event(editor_active, typing)
+        } else {
+            egui_takes_event(
+                editor_active,
+                state.egui.handle_window_event(&state.window, &event),
+            )
+        };
+        #[cfg(not(feature = "editor"))]
+        let egui_consumed = false;
 
         match event {
             WindowEvent::CloseRequested => {
@@ -2117,6 +2194,12 @@ impl ApplicationHandler for EngineApp {
                                     pixels_per_point: state.window.scale_factor() as f32,
                                 };
                             let mut editor_action = None;
+                            sync_editor_tileset(
+                                &mut state.game_ctx,
+                                &state.renderer,
+                                &mut state.egui,
+                                &mut state.editor_tileset,
+                            );
                             let mut session = editor_session(&mut state.game_ctx);
                             state.egui.render(
                                 &state.renderer.device,
@@ -2210,6 +2293,25 @@ impl ApplicationHandler for EngineApp {
 #[cfg(test)]
 mod tests {
     use super::{load_input_bindings, pending_font_pages};
+
+    // Regression: with the `editor` feature built in, egui claimed Tab (focus
+    // navigation) and other keys even while the editor was closed, so the
+    // game never saw them.
+    #[cfg(feature = "editor")]
+    #[test]
+    fn a_closed_editor_takes_no_event_from_the_game() {
+        use super::egui_takes_event;
+        assert!(
+            !egui_takes_event(false, true),
+            "closed editor, egui claims it"
+        );
+        assert!(!egui_takes_event(false, false));
+        assert!(
+            egui_takes_event(true, true),
+            "open editor keeps what egui claims"
+        );
+        assert!(!egui_takes_event(true, false));
+    }
 
     #[cfg(feature = "audio")]
     #[test]

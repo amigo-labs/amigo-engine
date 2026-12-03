@@ -93,6 +93,35 @@ impl EguiRenderer {
         self.ctx.egui_wants_keyboard_input()
     }
 
+    /// Make one of the renderer's textures drawable in egui (nearest
+    /// filtering, so pixel art stays sharp) and return its egui user-texture
+    /// id. Register a texture once and keep the id.
+    ///
+    /// egui treats what it samples as gamma-encoded, so the texture is read
+    /// through a view without the sRGB decode; through the sRGB view its
+    /// colours would come out far too dark.
+    pub fn register_texture(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) -> u64 {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("egui view of a sprite texture"),
+            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        });
+        match self
+            .wgpu_renderer
+            .register_native_texture(device, &view, wgpu::FilterMode::Nearest)
+        {
+            egui::TextureId::User(id) => id,
+            // `register_native_texture` only hands out user ids.
+            egui::TextureId::Managed(id) => id,
+        }
+    }
+
+    /// Returns `true` while the user is typing into an egui text field, the
+    /// only time keys belong to egui rather than to shortcuts.
+    pub fn wants_text_input(&self) -> bool {
+        typing_into_text_field(&self.ctx)
+    }
+
     /// Run an egui frame and render it on top of the given surface view.
     ///
     /// `run_ui` receives the root `egui::Ui`, covering the whole window, and
@@ -159,10 +188,31 @@ impl EguiRenderer {
 
         queue.submit(std::iter::once(encoder.finish()));
 
-        for id in &full_output.textures_delta.free {
-            self.wgpu_renderer.free_texture(id);
-        }
+        release_textures(full_output.textures_delta, |id| {
+            self.wgpu_renderer.free_texture(&id);
+        });
     }
+}
+
+/// Whether keys are being typed into a text field.
+///
+/// Not `egui_wants_keyboard_input`: that is true for any focused widget, and
+/// Tab focuses the first button it finds.
+fn typing_into_text_field(ctx: &egui::Context) -> bool {
+    ctx.text_edit_focused()
+}
+
+/// Finish a frame's texture changes: free what egui released, then empty the
+/// delta.
+///
+/// The uploads in `delta.set` are applied before the render pass; this runs
+/// after it. egui asserts in debug builds that a `TexturesDelta` is empty
+/// when it is dropped, so the delta is cleared once both halves are handled.
+fn release_textures(mut delta: egui::TexturesDelta, mut free: impl FnMut(egui::TextureId)) {
+    for id in &delta.free {
+        free(*id);
+    }
+    delta.clear();
 }
 
 #[cfg(test)]
@@ -171,6 +221,90 @@ mod tests {
 
     // AC-09. `EguiRenderer::new` needs a GPU device; the context it creates
     // does not.
+    // Regression: Tab moves egui's focus onto the first widget, and a focused
+    // button counted as "egui wants the keyboard", so one Tab press ended every
+    // editor shortcut. Only a focused text field takes keys.
+    #[test]
+    fn a_focused_button_does_not_count_as_typing() {
+        let ctx = themed_context();
+        let mut text = String::from("tiles");
+        let mut field = None;
+        let mut frame = |events: Vec<egui::Event>, focus_field: bool| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let _ = ui.button("Paint");
+                let response = ui.text_edit_singleline(&mut text);
+                if focus_field {
+                    response.request_focus();
+                }
+                field = Some(response.id);
+            });
+            output.textures_delta.clear();
+        };
+        let tab = |pressed| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        frame(vec![], false);
+        assert!(!typing_into_text_field(&ctx), "nothing is focused yet");
+
+        frame(vec![tab(true), tab(false)], false);
+        frame(vec![], false);
+        assert!(
+            ctx.egui_wants_keyboard_input(),
+            "Tab put the focus on the button"
+        );
+        assert!(!typing_into_text_field(&ctx), "a button is not typing");
+
+        frame(vec![], true);
+        frame(vec![], false);
+        assert!(typing_into_text_field(&ctx), "the text field is");
+        assert!(field.is_some());
+    }
+
+    // Regression: egui 0.37 no longer ships fonts by default (`default_fonts`
+    // left its default features), so every label in the editor was drawn as
+    // empty boxes.
+    #[test]
+    fn the_editor_context_can_draw_its_labels() {
+        let ctx = themed_context();
+        let mut readable = false;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            readable = ui.fonts_mut(|fonts| {
+                fonts.has_glyphs(&egui::FontId::proportional(14.0), "Editor: Paint, Fill 0-9")
+                    && fonts.has_glyphs(&egui::FontId::monospace(14.0), "level_01.amigo")
+            });
+        });
+        output.textures_delta.clear();
+        assert!(readable, "the editor fonts have no glyphs for plain text");
+    }
+
+    // Regression: the first editor frame uploads the font atlas, and egui
+    // 0.37 asserts in debug builds that a `TexturesDelta` is empty when it is
+    // dropped. `render` used to drop it as it came, so every debug build with
+    // the `editor` feature panicked on its first frame.
+    #[test]
+    fn a_frames_texture_delta_is_emptied_before_it_is_dropped() {
+        let ctx = themed_context();
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.label("font atlas");
+        });
+        assert!(
+            !output.textures_delta.is_empty(),
+            "the first frame carries the font atlas"
+        );
+        let mut freed = 0;
+        release_textures(output.textures_delta, |_| freed += 1);
+        assert_eq!(freed, 0, "nothing is released on the first frame");
+    }
+
     #[test]
     fn a_new_context_has_the_dark_theme() {
         let ctx = themed_context();

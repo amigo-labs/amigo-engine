@@ -25,6 +25,21 @@ use amigo_ui::UiContext;
 #[cfg(feature = "audio")]
 use amigo_audio::AudioManager;
 
+/// What a game tells the level editor about itself: the level it is playing
+/// and the entity types it reads from levels.
+///
+/// Kept in [`GameContext::resources`]; set it with
+/// [`GameContext::set_editor_level`] and
+/// [`GameContext::set_editor_entity_types`]. Without the `editor` feature it
+/// is stored and nothing reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditorHints {
+    /// The level being played, as [`GameContext::load_level`] takes it.
+    pub level: Option<String>,
+    /// Entity types the game spawns from, offered by the entity tool.
+    pub entity_types: Vec<String>,
+}
+
 /// A level file under `assets/levels/` changed: the editor saved it, or it
 /// was edited on disk while hot reload is on.
 ///
@@ -326,6 +341,47 @@ impl GameContext {
     pub(crate) fn end_tick_input(&mut self) {
         self.input.begin_frame();
         self.gamepad.begin_frame();
+    }
+
+    /// Tell the level editor which level the game is playing, by the name
+    /// [`load_level`](Self::load_level) takes. When F9 opens the editor it
+    /// edits that level instead of the first file it finds. Does nothing
+    /// without the `editor` feature.
+    ///
+    /// ```no_run
+    /// # use amigo_engine::prelude::*;
+    /// # fn f(ctx: &mut GameContext) -> Result<(), String> {
+    /// let level = ctx.load_level("cellar")?;
+    /// ctx.set_editor_level("cellar");
+    /// ctx.set_editor_entity_types(&["player_spawn", "slime", "chest"]);
+    /// # let _ = level; Ok(()) }
+    /// ```
+    pub fn set_editor_level(&mut self, name: impl Into<String>) {
+        self.editor_hints_mut().level = Some(name.into());
+    }
+
+    /// Tell the level editor which entity types the game reads from the
+    /// level being played; its entity tool offers them first. Does nothing
+    /// without the `editor` feature.
+    pub fn set_editor_entity_types(&mut self, types: &[&str]) {
+        self.editor_hints_mut().entity_types = types.iter().map(|t| t.to_string()).collect();
+    }
+
+    /// What the game told the editor so far.
+    pub fn editor_hints(&self) -> EditorHints {
+        self.resources
+            .get::<EditorHints>()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn editor_hints_mut(&mut self) -> &mut EditorHints {
+        if self.resources.get::<EditorHints>().is_none() {
+            self.resources.insert(EditorHints::default());
+        }
+        self.resources
+            .get_mut::<EditorHints>()
+            .expect("inserted above")
     }
 
     /// Load `assets/levels/{name}.amigo`, the format the editor saves and
@@ -1386,6 +1442,24 @@ impl<'a> DrawContext<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // editor-game-hints AC-06: the calls exist and store their hints with or
+    // without the `editor` feature.
+    #[test]
+    fn editor_hints_are_stored_whatever_the_features() {
+        let mut ctx = GameContext::new(320.0, 180.0, "assets");
+        assert_eq!(ctx.editor_hints(), EditorHints::default());
+        ctx.set_editor_entity_types(&["player_spawn", "slime"]);
+        ctx.set_editor_level("cellar");
+        ctx.set_editor_level(String::from("attic"));
+        assert_eq!(
+            ctx.editor_hints(),
+            EditorHints {
+                level: Some("attic".into()),
+                entity_types: vec!["player_spawn".into(), "slime".into()],
+            }
+        );
+    }
 
     #[test]
     fn frame_overrides_move_the_camera_and_hand_back_its_position() {

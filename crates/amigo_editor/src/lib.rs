@@ -32,7 +32,9 @@ pub use amigo_core::level::{
     save_level,
 };
 pub use amigo_core::level_loader::ZoneDef;
-pub use session::{EditorAction, EditorSession, EditorTheme, OverlayItem, PointerState};
+pub use session::{
+    EditorAction, EditorSession, EditorTheme, FollowLevel, OverlayItem, PaletteLayout, PointerState,
+};
 
 // ---------------------------------------------------------------------------
 // Editor commands (undo / redo)

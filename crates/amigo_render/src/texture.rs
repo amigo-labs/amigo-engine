@@ -211,7 +211,9 @@ impl Texture {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
+            // The same bytes read without the sRGB decode: what egui wants
+            // for a texture it draws (the editor's tile palette).
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
         });
 
         for (level, data) in levels.iter().enumerate() {

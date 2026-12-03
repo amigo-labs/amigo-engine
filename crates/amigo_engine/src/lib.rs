@@ -101,7 +101,7 @@ pub use amigo_ui;
 pub use amigo_audio;
 
 pub use config::EngineConfig;
-pub use context::{DrawContext, DrawSpace, GameContext, LevelReloaded, SpriteEntry};
+pub use context::{DrawContext, DrawSpace, EditorHints, GameContext, LevelReloaded, SpriteEntry};
 pub use engine::{Engine, EngineBuilder, Plugin, PluginContext, SystemStage};
 pub use stack::GameStack;
 
@@ -217,6 +217,7 @@ pub mod prelude {
     pub use amigo_core::resources::Resources;
     pub use amigo_core::save::{SaveConfig, SaveError, SaveManager, SlotInfo};
     pub use amigo_core::scheduler::{CallbackId, TickScheduler};
+    pub use amigo_core::tile_move::{BoxMove, GridScalar, box_overlaps_solid, move_box};
     pub use amigo_core::{Biome, Era, Mood, MusicStyle, Palette, VisualStyle, WorldContext};
     pub use amigo_core::{
         CollisionShape, CollisionWorld, FlowField, PathFollower, PathRequest, SpatialHash,
