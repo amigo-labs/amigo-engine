@@ -158,3 +158,103 @@ fn animated_sprites_draw_one_frame_of_their_aseprite_strip() {
 
     let _ = std::fs::remove_dir_all(&assets);
 }
+
+// --- Feature spec docs/specs/editor-layers.md: draw_level_layer ---
+
+fn level_layer(
+    width: u32,
+    height: u32,
+    tiles: Vec<u16>,
+) -> amigo_core::level_loader::TileLayerData {
+    amigo_core::level_loader::TileLayerData {
+        name: "fence".into(),
+        tiles,
+        width,
+        height,
+        visible: true,
+        solid: false,
+    }
+}
+
+#[test]
+fn layers_ac06_a_level_layer_is_drawn_from_the_tileset_grid_at_an_offset() {
+    let ctx = ctx_with_tileset(); // 64x32, 16px tiles: ids 1..=8
+    let view = Rect::new(0.0, 0.0, 320.0, 180.0);
+    // 3 x 2: ids 1, 0, 6 / 0, 8, 0.
+    let layer = level_layer(3, 2, vec![1, 0, 6, 0, 8, 0]);
+    let origin = RenderVec2::new(40.0, 24.0);
+    let sprites = draw(&ctx, view, |d| {
+        d.draw_level_layer(&layer, 16, "tiles", origin)
+    });
+    let got: Vec<(f32, f32, f32, f32)> =
+        sprites.iter().map(|s| (s.x, s.y, s.uv_x, s.uv_y)).collect();
+    assert_eq!(
+        got,
+        [
+            (40.0, 24.0, 0.0, 0.0),  // id 1: column 0, row 0
+            (72.0, 24.0, 0.25, 0.5), // id 6: column 1, row 1
+            (56.0, 40.0, 0.75, 0.5), // id 8: column 3, row 1
+        ]
+    );
+    for s in &sprites {
+        assert_eq!((s.width, s.height, s.uv_w, s.uv_h), (16.0, 16.0, 0.25, 0.5));
+        assert_eq!(s.texture_id, TextureId(7));
+    }
+}
+
+#[test]
+fn layers_ac06_only_cells_in_view_are_drawn() {
+    let ctx = ctx_with_tileset();
+    let layer = level_layer(100, 100, vec![1; 10_000]);
+    let view = Rect::new(0.0, 0.0, 320.0, 180.0);
+    // The layer starts 800 px left and up of the view.
+    let origin = RenderVec2::new(-800.0, -800.0);
+    let sprites = draw(&ctx, view, |d| {
+        d.draw_level_layer(&layer, 16, "tiles", origin)
+    });
+    assert!(
+        !sprites.is_empty() && sprites.len() <= 22 * 14,
+        "{}",
+        sprites.len()
+    );
+    assert!(
+        sprites
+            .iter()
+            .all(|s| s.x > -32.0 && s.x < 352.0 && s.y > -32.0 && s.y < 212.0)
+    );
+    // Every cell that overlaps the view is there.
+    let covering = sprites
+        .iter()
+        .filter(|s| s.x < 320.0 && s.x + 16.0 > 0.0 && s.y < 180.0 && s.y + 16.0 > 0.0)
+        .count();
+    assert_eq!(covering, 20 * 12);
+    // A layer entirely off screen draws nothing.
+    let far = draw(&ctx, view, |d| {
+        d.draw_level_layer(&layer, 16, "tiles", RenderVec2::new(5000.0, 0.0))
+    });
+    assert!(far.is_empty());
+}
+
+#[test]
+fn layers_ac07_nothing_is_drawn_for_what_cannot_be_drawn() {
+    let ctx = ctx_with_tileset();
+    let view = Rect::new(0.0, 0.0, 320.0, 180.0);
+    let origin = RenderVec2::new(0.0, 0.0);
+    let count = |layer: &amigo_core::level_loader::TileLayerData, tile: u32, tileset: &str| {
+        draw(&ctx, view, |d| {
+            d.draw_level_layer(layer, tile, tileset, origin)
+        })
+        .len()
+    };
+    let layer = level_layer(2, 2, vec![1, 2, 3, 4]);
+    assert_eq!(count(&layer, 16, "tiles"), 4);
+    let mut hidden = layer.clone();
+    hidden.visible = false;
+    assert_eq!(count(&hidden, 16, "tiles"), 0);
+    assert_eq!(count(&layer, 16, "no such tileset"), 0);
+    assert_eq!(count(&layer, 0, "tiles"), 0);
+    // A tile wider than the tileset: no cell fits.
+    assert_eq!(count(&layer, 128, "tiles"), 0);
+    // Ids beyond the last cell (8) are skipped; a short tile list is no panic.
+    assert_eq!(count(&level_layer(2, 2, vec![8, 9, 200]), 16, "tiles"), 1);
+}

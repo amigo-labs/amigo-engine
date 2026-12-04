@@ -1409,6 +1409,91 @@ impl<'a> DrawContext<'a> {
         }
     }
 
+    /// Draw one layer of a loaded level from a tileset.
+    ///
+    /// Tile id `n > 0` is the `n`-th cell of the tileset's texture, numbered
+    /// from 1 row by row with `texture width / tile_size` cells per row —
+    /// which also fits an Aseprite strip with one frame per tile. A cell is
+    /// drawn as a `tile_size` square at `origin + cell * tile_size`, so a
+    /// game that scrolls with its own camera passes the negated camera
+    /// position. Only cells overlapping [`view_rect`](Self::view_rect) are
+    /// visited. A hidden layer, an unknown tileset, a tile size of 0 and ids
+    /// beyond the tileset's last cell draw nothing.
+    ///
+    /// ```no_run
+    /// # use amigo_engine::prelude::*;
+    /// # fn f(draw: &mut DrawContext, level: &LoadedLevel, camera: RenderVec2) {
+    /// for layer in &level.layers {
+    ///     draw.draw_level_layer(
+    ///         layer,
+    ///         level.tile_size,
+    ///         "dungeon/tiles",
+    ///         RenderVec2::new(-camera.x, -camera.y),
+    ///     );
+    /// }
+    /// # }
+    /// ```
+    pub fn draw_level_layer(
+        &mut self,
+        layer: &amigo_core::level_loader::TileLayerData,
+        tile_size: u32,
+        tileset: &str,
+        origin: RenderVec2,
+    ) {
+        if !layer.visible || tile_size == 0 {
+            return;
+        }
+        let Some((tex_id, tex_w, tex_h)) = self.game_ctx.find_sprite_texture(tileset) else {
+            return;
+        };
+        let (columns, rows) = (tex_w / tile_size, tex_h / tile_size);
+        let cells = columns.saturating_mul(rows);
+        if cells == 0 {
+            return;
+        }
+        let tile = tile_size as f32;
+        let view = self.view_rect();
+        // Cells whose square overlaps the view, clamped to the layer.
+        let span = |view_start: f32, view_len: f32, origin: f32, count: u32| {
+            let first = ((view_start - origin) / tile).floor().max(0.0);
+            let last = ((view_start + view_len - origin) / tile)
+                .ceil()
+                .min(count as f32);
+            (first < last).then_some(first as u32..last as u32)
+        };
+        let (Some(xs), Some(ys)) = (
+            span(view.x, view.w, origin.x, layer.width),
+            span(view.y, view.h, origin.y, layer.height),
+        ) else {
+            return;
+        };
+        let (uv_w, uv_h) = (tile / tex_w as f32, tile / tex_h as f32);
+        for y in ys {
+            for x in xs.clone() {
+                let index = y as usize * layer.width as usize + x as usize;
+                let id = u32::from(layer.tiles.get(index).copied().unwrap_or(0));
+                if id == 0 || id > cells {
+                    continue;
+                }
+                let (column, row) = ((id - 1) % columns, (id - 1) / columns);
+                self.push(SpriteInstance {
+                    uv_x: column as f32 * uv_w,
+                    uv_y: row as f32 * uv_h,
+                    uv_w,
+                    uv_h,
+                    z_order: self.z,
+                    ..SpriteInstance::new(
+                        tex_id,
+                        origin.x + x as f32 * tile,
+                        origin.y + y as f32 * tile,
+                        tile,
+                        tile,
+                    )
+                });
+            }
+        }
+    }
+
     /// The column and row ranges of `layer` that overlap the view, with one
     /// tile of margin for the camera's pixel snapping. `None` when nothing
     /// can be drawn: a hidden layer, a non-positive tile size, or a layer
