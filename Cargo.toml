@@ -101,9 +101,9 @@ epaint_default_fonts = "0.37"
 asefile = "0.3"
 # Since 0.37 egui has no default features; without `default_fonts` the editor
 # draws every label as empty boxes.
-egui = { version = "0.37", features = ["default_fonts"] }
-egui-wgpu = "0.37"
-egui-winit = "0.37"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = "0.38"
+egui-winit = "0.38"
 ctrlc = "3"
 ureq = { version = "3", features = ["json"] }
 tracing-tracy = { version = "0.12", default-features = false }
